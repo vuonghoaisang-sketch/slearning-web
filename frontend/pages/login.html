@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Đăng nhập - Slearning</title>
+    <link rel="stylesheet" href="../assets/css/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="../index.html">Slearning</a>
+        <div class="header-right">
+          <nav class="main-nav" aria-label="Điều hướng chính">
+            <a href="../index.html">Khóa học</a>
+          </nav>
+          <div id="auth-nav" class="auth-nav" data-base-prefix="../"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container page-content">
+      <section class="auth-card" aria-labelledby="login-heading">
+        <h1 id="login-heading">Đăng nhập</h1>
+        <p class="auth-subtitle">Đăng nhập bằng tài khoản Slearning để tiếp tục.</p>
+
+        <div id="logged-in-notice" class="state-box auth-notice" hidden></div>
+        <div id="auth-message" class="state-box auth-message" role="alert" aria-live="polite" hidden></div>
+
+        <form id="login-form" class="auth-form" novalidate>
+          <div class="form-group">
+            <label for="login-email">Email</label>
+            <input
+              id="login-email"
+              type="email"
+              name="email"
+              placeholder="ban@example.com"
+              autocomplete="email"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="login-password">Mật khẩu</label>
+            <input
+              id="login-password"
+              type="password"
+              name="password"
+              placeholder="Nhập mật khẩu"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">
+            Đăng nhập
+          </button>
+        </form>
+
+        <p class="auth-switch">
+          Chưa có tài khoản?
+          <a href="./register.html">Đăng ký ngay</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p>Slearning Web &mdash; Nền tảng học trực tuyến.</p>
+      </div>
+    </footer>
+
+    <script src="../assets/js/main.js"></script>
+    <script src="../assets/js/auth.js"></script>
+  </body>
+</html>
