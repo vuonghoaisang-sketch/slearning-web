@@ -260,6 +260,30 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 
 **Lỗi thường gặp:** `401` (thiếu/sai token), `403` (chưa đăng ký khóa học hoặc tài khoản `ADMIN`), `404` (bài học không tồn tại).
 
+### Đánh dấu bài học đã hoàn thành
+
+- **Method & Path:** `POST /api/lessons/{lesson_id}/complete`
+- **Xác thực:** Bắt buộc JWT hợp lệ (`Authorization: Bearer <access_token>`) với quyền `USER` và đã đăng ký khóa học chứa bài học đó.
+- **Mục đích:** Lưu trạng thái `is_completed = true` và thời gian `completed_at` vào bảng `lesson_progress` cho người dùng hiện tại (`g.current_user`). Gọi lại nhiều lần không tạo bản ghi trùng.
+
+**Phản hồi thành công (`200 OK`):**
+
+```json
+{
+  "message": "Bài học đã được đánh dấu hoàn thành."
+}
+```
+
+**Nếu bài học đã hoàn thành trước đó (`200 OK`):**
+
+```json
+{
+  "message": "Bài học này đã được đánh dấu hoàn thành trước đó."
+}
+```
+
+**Lỗi thường gặp:** `401` (thiếu/sai token), `403` (chưa đăng ký khóa học hoặc tài khoản `ADMIN`), `404` (bài học không tồn tại).
+
 ### Định dạng lỗi mặc định
 
 ```json
@@ -277,6 +301,5 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 | Admin Courses | POST | `/api/admin/courses` | `ADMIN` | Thêm khóa học |
 | Admin Courses | PUT/PATCH | `/api/admin/courses/{id}` | `ADMIN` | Cập nhật khóa học |
 | Admin Courses | DELETE | `/api/admin/courses/{id}` | `ADMIN` | Xóa hoặc chuyển sang `ARCHIVED` |
-| Progress | POST | `/api/lessons/{id}/complete` | `USER` đã đăng ký | Đánh dấu bài học đã hoàn thành |
 
 Chi tiết request/response của các endpoint dự kiến sẽ được cập nhật khi từng giai đoạn được triển khai.
