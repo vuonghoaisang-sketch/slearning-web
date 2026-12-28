@@ -585,6 +585,50 @@ body {
   text-decoration: underline;
 }
 
+/* Enrollment & My Courses */
+.enroll-area {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.enroll-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.92rem;
+}
+
+.enrolled-badge {
+  display: inline-block;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  background-color: #eef8f1;
+  border: 1px solid #b7dec3;
+  color: #165e2d;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.enrollment-date {
+  margin: 0 0 0.9rem;
+  font-size: 0.84rem;
+  color: var(--color-muted);
+}
+
+.state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.65rem;
+}
+
+.auth-nav a[aria-current="page"] {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
 /* Responsive */
 @media (max-width: 720px) {
   .header-inner {

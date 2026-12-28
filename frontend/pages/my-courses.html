@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Khóa học của tôi - Slearning</title>
+    <link rel="stylesheet" href="../assets/css/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="../index.html">Slearning</a>
+        <div class="header-right">
+          <nav class="main-nav" aria-label="Điều hướng chính">
+            <a href="../index.html">Khóa học</a>
+          </nav>
+          <div id="auth-nav" class="auth-nav" data-base-prefix="../"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container page-content">
+      <section class="intro">
+        <h1>Khóa học của tôi</h1>
+        <p class="intro-text">Danh sách các khóa học bạn đã đăng ký trên Slearning.</p>
+      </section>
+
+      <section id="my-courses-state" class="state-box" aria-live="polite">
+        <p id="my-courses-state-message">Đang kiểm tra trạng thái đăng nhập...</p>
+        <div id="my-courses-state-actions" class="state-actions"></div>
+      </section>
+
+      <section
+        id="my-courses-grid"
+        class="courses-grid"
+        aria-label="Danh sách khóa học đã đăng ký"
+      ></section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p>Slearning Web &mdash; Nền tảng học trực tuyến.</p>
+      </div>
+    </footer>
+
+    <script src="../assets/js/main.js"></script>
+    <script src="../assets/js/my-courses.js"></script>
+  </body>
+</html>

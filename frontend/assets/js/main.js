@@ -129,6 +129,30 @@ function getRoleLabel(role) {
   return role === "ADMIN" ? "Quản trị" : "Học viên";
 }
 
+function formatDateTime(isoString) {
+  if (!isoString) {
+    return "—";
+  }
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+  return date.toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function notifyAuthChanged(user, status) {
+  window.SLEARNING_AUTH_STATE = { user, status };
+  document.dispatchEvent(
+    new CustomEvent("slearning:auth-changed", { detail: { user, status } })
+  );
+}
+
 function renderAuthNav(user) {
   const navContainer = document.getElementById("auth-nav");
   if (!navContainer) {
@@ -154,6 +178,18 @@ function renderAuthNav(user) {
     return;
   }
 
+  // Chỉ hiển thị liên kết "Khóa học của tôi" cho tài khoản USER.
+  if (user.role === "USER") {
+    const myCoursesLink = document.createElement("a");
+    myCoursesLink.className = "btn btn-secondary btn-sm";
+    myCoursesLink.href = `${basePrefix}pages/my-courses.html`;
+    myCoursesLink.textContent = "Khóa học của tôi";
+    if (window.location.pathname.endsWith("/my-courses.html")) {
+      myCoursesLink.setAttribute("aria-current", "page");
+    }
+    navContainer.appendChild(myCoursesLink);
+  }
+
   const userChip = document.createElement("span");
   userChip.className = "user-chip";
 
@@ -175,7 +211,7 @@ function renderAuthNav(user) {
   logoutBtn.addEventListener("click", () => {
     clearAuth();
     renderAuthNav(null);
-    document.dispatchEvent(new CustomEvent("slearning:auth-changed", { detail: { user: null } }));
+    notifyAuthChanged(null, "none");
   });
 
   navContainer.appendChild(userChip);
@@ -194,9 +230,10 @@ async function initAuthHeader() {
   const result = await verifyStoredSession();
   if (result.status === "ok" || result.status === "unauthorized" || result.status === "none") {
     renderAuthNav(result.user);
-    document.dispatchEvent(
-      new CustomEvent("slearning:auth-changed", { detail: { user: result.user, status: result.status } })
-    );
+    notifyAuthChanged(result.user, result.status);
+  } else {
+    // Khi lỗi mạng tạm thời, vẫn phát sự kiện để các trang con dừng trạng thái chờ.
+    notifyAuthChanged(result.user, result.status);
   }
 }
 
