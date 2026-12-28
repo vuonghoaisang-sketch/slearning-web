@@ -284,6 +284,79 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 
 **Lỗi thường gặp:** `401` (thiếu/sai token), `403` (chưa đăng ký khóa học hoặc tài khoản `ADMIN`), `404` (bài học không tồn tại).
 
+### Tạo khóa học (ADMIN)
+
+- **Method & Path:** `POST /api/admin/courses`
+- **Xác thực:** Bắt buộc JWT hợp lệ (`Authorization: Bearer <access_token>`) với quyền `ADMIN`.
+- **Mục đích:** Tạo khóa học mới. Backend luôn tự gán `status = DRAFT` và bỏ qua `id`, `created_at`, `status` do client gửi kèm.
+
+**Request body:**
+
+```json
+{
+  "title": "Lập trình Python cơ bản",
+  "description": "Khóa học dành cho người mới bắt đầu.",
+  "thumbnail": "https://example.com/python.jpg",
+  "price": 0
+}
+```
+
+**Phản hồi thành công (`201 Created`):**
+
+```json
+{
+  "message": "Tạo khóa học thành công.",
+  "course": {
+    "id": 1,
+    "title": "Lập trình Python cơ bản",
+    "description": "Khóa học dành cho người mới bắt đầu.",
+    "thumbnail": "https://example.com/python.jpg",
+    "price": 0.0,
+    "status": "DRAFT",
+    "created_at": "2026-12-28T09:10:00+00:00"
+  }
+}
+```
+
+**Lỗi thường gặp:** `400` (thiếu/rỗng/quá dài `title`, `thumbnail` > 500 ký tự, `price` âm hoặc không hợp lệ), `401` (thiếu/sai token), `403` (tài khoản `USER`).
+
+### Cập nhật khóa học (ADMIN)
+
+- **Method & Path:** `PUT /api/admin/courses/{course_id}`
+- **Xác thực:** Bắt buộc JWT hợp lệ (`Authorization: Bearer <access_token>`) với quyền `ADMIN`.
+- **Mục đích:** Cập nhật từng phần các trường cho phép (`title`, `description`, `thumbnail`, `price`, `status`). Trường nào không gửi sẽ giữ nguyên giá trị cũ; bỏ qua `id`, `created_at` và các trường ngoài danh sách.
+
+**Request body (có thể gửi một hoặc nhiều trường):**
+
+```json
+{
+  "title": "Lập trình Python nâng cao",
+  "description": "Cập nhật mô tả khóa học.",
+  "thumbnail": "https://example.com/python-v2.jpg",
+  "price": 250000,
+  "status": "PUBLISHED"
+}
+```
+
+**Phản hồi thành công (`200 OK`):**
+
+```json
+{
+  "message": "Cập nhật khóa học thành công.",
+  "course": {
+    "id": 1,
+    "title": "Lập trình Python nâng cao",
+    "description": "Cập nhật mô tả khóa học.",
+    "thumbnail": "https://example.com/python-v2.jpg",
+    "price": 250000.0,
+    "status": "PUBLISHED",
+    "created_at": "2026-12-28T09:10:00+00:00"
+  }
+}
+```
+
+**Lỗi thường gặp:** `400` (dữ liệu không hợp lệ: `title` rỗng/quá 200 ký tự, `thumbnail` quá 500 ký tự, `price` âm/null/bool/NaN/Infinity/vượt giới hạn, `status` ngoài `DRAFT`/`PUBLISHED`/`ARCHIVED`), `401` (thiếu/sai token), `403` (tài khoản `USER`), `404` (khóa học không tồn tại).
+
 ### Định dạng lỗi mặc định
 
 ```json
@@ -298,8 +371,6 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 
 | Nhóm | Method | Path | Quyền | Ghi chú |
 | --- | --- | --- | --- | --- |
-| Admin Courses | POST | `/api/admin/courses` | `ADMIN` | Thêm khóa học |
-| Admin Courses | PUT/PATCH | `/api/admin/courses/{id}` | `ADMIN` | Cập nhật khóa học |
 | Admin Courses | DELETE | `/api/admin/courses/{id}` | `ADMIN` | Xóa hoặc chuyển sang `ARCHIVED` |
 
 Chi tiết request/response của các endpoint dự kiến sẽ được cập nhật khi từng giai đoạn được triển khai.
