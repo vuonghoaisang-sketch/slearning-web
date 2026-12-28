@@ -10,10 +10,13 @@ import jwt
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.course import Course, CourseStatus
+from app.models.enrollment import Enrollment
+from app.models.lesson import Lesson
+from app.models.lesson_progress import LessonProgress
 from app.models.user import User, UserRole
 
 
@@ -526,3 +529,110 @@ def test_admin_update_course_publish_and_archive_visibility(
     )
     assert arch_res.status_code == 200
     assert client.get(f"/api/courses/{course.id}").status_code == 404
+
+
+def test_admin_archive_course_requires_valid_token(app: Flask, client: FlaskClient) -> None:
+    """Không gửi token hoặc token không hợp lệ đều phải trả HTTP 401."""
+    course = _seed_course(app, status=CourseStatus.PUBLISHED)
+
+    assert client.delete(f"/api/admin/courses/{course.id}").status_code == 401
+    assert (
+        client.delete(
+            f"/api/admin/courses/{course.id}",
+            headers={"Authorization": "Bearer invalid.jwt.token"},
+        ).status_code
+        == 401
+    )
+
+
+def test_user_cannot_archive_course_returns_403(app: Flask, client: FlaskClient) -> None:
+    """Tài khoản USER gọi API ẩn khóa học phải nhận HTTP 403."""
+    user = _seed_user(app, username="user_a1", email="usera1@example.com", role=UserRole.USER)
+    course = _seed_course(app, status=CourseStatus.PUBLISHED)
+
+    response = client.delete(
+        f"/api/admin/courses/{course.id}",
+        headers=_auth_header(app, user),
+    )
+    assert response.status_code == 403
+
+
+def test_admin_archive_nonexistent_course_returns_404(app: Flask, client: FlaskClient) -> None:
+    """Ẩn khóa học không tồn tại phải trả HTTP 404."""
+    admin = _seed_user(app, username="admin_a1", email="admina1@example.com", role=UserRole.ADMIN)
+
+    response = client.delete("/api/admin/courses/99999", headers=_auth_header(app, admin))
+    assert response.status_code == 404
+
+
+def test_admin_archive_course_soft_deletes_and_preserves_related_data(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Archive chuyển sang ARCHIVED, ẩn khỏi API công khai, gọi lại an toàn và giữ dữ liệu cũ."""
+    admin = _seed_user(app, username="admin_a2", email="admina2@example.com", role=UserRole.ADMIN)
+    student = _seed_user(app, username="student_a2", email="stua2@example.com", role=UserRole.USER)
+    course = _seed_course(app, title="Khóa học sẽ ẩn", status=CourseStatus.PUBLISHED)
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        lesson = Lesson(
+            course_id=course.id,
+            title="Bài học 1",
+            content="Nội dung cần giữ nguyên",
+            position=1,
+        )
+        session.add(lesson)
+        session.flush()
+        session.add(Enrollment(user_id=student.id, course_id=course.id))
+        session.add(
+            LessonProgress(
+                user_id=student.id,
+                lesson_id=lesson.id,
+                is_completed=True,
+                completed_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
+        lesson_id = lesson.id
+
+    headers = _auth_header(app, admin)
+    first_res = client.delete(f"/api/admin/courses/{course.id}", headers=headers)
+    assert first_res.status_code == 200
+    first_payload = first_res.get_json()
+    assert first_payload is not None
+    assert first_payload["message"] == "Đã ẩn khóa học thành công."
+    assert first_payload["course"]["status"] == CourseStatus.ARCHIVED
+
+    # Không còn xuất hiện trên API danh sách và chi tiết công khai.
+    public_list = client.get("/api/courses").get_json()
+    assert public_list is not None
+    assert public_list["courses"] == []
+    assert client.get(f"/api/courses/{course.id}").status_code == 404
+
+    # Gọi archive lần thứ hai vẫn an toàn và trả HTTP 200.
+    second_res = client.delete(f"/api/admin/courses/{course.id}", headers=headers)
+    assert second_res.status_code == 200
+    second_payload = second_res.get_json()
+    assert second_payload is not None
+    assert second_payload["message"] == "Khóa học đã được ẩn trước đó."
+    assert second_payload["course"]["status"] == CourseStatus.ARCHIVED
+
+    # Bản ghi khóa học cùng toàn bộ lessons, enrollments, lesson_progress vẫn còn nguyên.
+    with session_factory() as session:
+        saved_course = session.scalar(select(Course).where(Course.id == course.id))
+        assert saved_course is not None
+        assert saved_course.status == CourseStatus.ARCHIVED
+
+        lesson_count = session.scalar(
+            select(func.count(Lesson.id)).where(Lesson.course_id == course.id)
+        )
+        enrollment_count = session.scalar(
+            select(func.count(Enrollment.id)).where(Enrollment.course_id == course.id)
+        )
+        progress_count = session.scalar(
+            select(func.count(LessonProgress.id)).where(LessonProgress.lesson_id == lesson_id)
+        )
+        assert lesson_count == 1
+        assert enrollment_count == 1
+        assert progress_count == 1

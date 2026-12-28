@@ -357,6 +357,48 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 
 **Lỗi thường gặp:** `400` (dữ liệu không hợp lệ: `title` rỗng/quá 200 ký tự, `thumbnail` quá 500 ký tự, `price` âm/null/bool/NaN/Infinity/vượt giới hạn, `status` ngoài `DRAFT`/`PUBLISHED`/`ARCHIVED`), `401` (thiếu/sai token), `403` (tài khoản `USER`), `404` (khóa học không tồn tại).
 
+### Ẩn khóa học (ADMIN)
+
+- **Method & Path:** `DELETE /api/admin/courses/{course_id}`
+- **Xác thực:** Bắt buộc JWT hợp lệ (`Authorization: Bearer <access_token>`) với quyền `ADMIN`.
+- **Mục đích:** Ẩn khóa học bằng cách chuyển `status` sang `ARCHIVED`, **không xóa cứng** khỏi database nhằm bảo toàn dữ liệu `lessons`, `enrollments` và `lesson_progress` liên quan. Gọi lại trên khóa học đã `ARCHIVED` vẫn an toàn và trả `200 OK`.
+
+**Phản hồi thành công (`200 OK`):**
+
+```json
+{
+  "message": "Đã ẩn khóa học thành công.",
+  "course": {
+    "id": 1,
+    "title": "Lập trình Python nâng cao",
+    "description": "Cập nhật mô tả khóa học.",
+    "thumbnail": "https://example.com/python-v2.jpg",
+    "price": 250000.0,
+    "status": "ARCHIVED",
+    "created_at": "2026-12-28T09:10:00+00:00"
+  }
+}
+```
+
+**Nếu khóa học đã `ARCHIVED` trước đó (`200 OK`):**
+
+```json
+{
+  "message": "Khóa học đã được ẩn trước đó.",
+  "course": {
+    "id": 1,
+    "title": "Lập trình Python nâng cao",
+    "description": "Cập nhật mô tả khóa học.",
+    "thumbnail": "https://example.com/python-v2.jpg",
+    "price": 250000.0,
+    "status": "ARCHIVED",
+    "created_at": "2026-12-28T09:10:00+00:00"
+  }
+}
+```
+
+**Lỗi thường gặp:** `401` (thiếu/sai token), `403` (tài khoản `USER`), `404` (khóa học không tồn tại).
+
 ### Định dạng lỗi mặc định
 
 ```json
@@ -369,8 +411,4 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 
 ## 2. Endpoint dự kiến cho các giai đoạn tiếp theo (chưa triển khai)
 
-| Nhóm | Method | Path | Quyền | Ghi chú |
-| --- | --- | --- | --- | --- |
-| Admin Courses | DELETE | `/api/admin/courses/{id}` | `ADMIN` | Xóa hoặc chuyển sang `ARCHIVED` |
-
-Chi tiết request/response của các endpoint dự kiến sẽ được cập nhật khi từng giai đoạn được triển khai.
+Các endpoint MVP cốt lõi đã hoàn tất ở mục 1. Các hạng mục dự kiến tiếp theo gồm giao diện Website và kiểm thử tích hợp mở rộng.
