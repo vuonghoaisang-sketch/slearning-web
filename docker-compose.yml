@@ -1,0 +1,31 @@
+# Docker Compose khởi chạy PostgreSQL cục bộ cho Slearning Web.
+# Trước khi chạy, sao chép `.env.example` thành `.env` và đặt POSTGRES_PASSWORD.
+# Lưu ý quan trọng:
+# - PostgreSQL chỉ đọc POSTGRES_PASSWORD để tạo mật khẩu khi volume còn TRỐNG (lần chạy đầu).
+#   Nếu đổi mật khẩu sau đó, cần chạy `ALTER USER` trong PostgreSQL cho khớp với `.env`.
+# - KHÔNG chạy `docker compose down -v` nếu muốn giữ lại dữ liệu trong volume.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: slearning-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-slearning_db}
+      POSTGRES_USER: ${POSTGRES_USER:-slearning_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Hay dat POSTGRES_PASSWORD trong file .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - slearning_postgres_data:/var/lib/postgresql/data
+      # Không mount database/init.sql để tránh xung đột với Alembic.
+      # Schema cơ sở dữ liệu được quản lý duy nhất qua Alembic:
+      #   cd backend && alembic -c migrations/alembic.ini upgrade head
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-slearning_user} -d ${POSTGRES_DB:-slearning_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  slearning_postgres_data:
