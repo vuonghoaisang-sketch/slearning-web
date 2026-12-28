@@ -29,6 +29,7 @@ from app.routes.auth import auth_bp  # noqa: E402
 from app.routes.courses import courses_bp  # noqa: E402
 from app.routes.enrollments import enrollments_bp  # noqa: E402
 from app.routes.health import health_bp  # noqa: E402
+from app.routes.lessons import lessons_bp  # noqa: E402
 
 
 def create_app(config_name: str | None = None) -> Flask:
@@ -52,6 +53,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(courses_bp)
     app.register_blueprint(enrollments_bp)
+    app.register_blueprint(lessons_bp)
 
     # Thiết lập CORS cơ bản cho các endpoint /api/* phục vụ Frontend tách riêng.
     _register_cors_handlers(app)
