@@ -3,6 +3,7 @@
 Các endpoint hiện có:
 - `POST /api/admin/courses`: tạo khóa học mới với trạng thái mặc định `DRAFT`.
 - `PUT /api/admin/courses/<int:course_id>`: cập nhật từng phần thông tin khóa học.
+- `DELETE /api/admin/courses/<int:course_id>`: ẩn khóa học (`ARCHIVED`), không xóa dữ liệu.
 
 Nguyên tắc phân quyền và bảo mật dữ liệu:
 - Bắt buộc JWT hợp lệ và role `ADMIN` (thông qua `@admin_required`).
@@ -203,6 +204,48 @@ def update_course(course_id: int) -> tuple[Response, int]:
             jsonify(
                 {
                     "message": "Cập nhật khóa học thành công.",
+                    "course": _serialize_admin_course(course),
+                }
+            ),
+            200,
+        )
+    finally:
+        session.close()
+
+
+@admin_courses_bp.delete("/<int:course_id>")
+@admin_required
+def archive_course(course_id: int) -> tuple[Response, int]:
+    """Ẩn khóa học bằng cách chuyển `status` sang `ARCHIVED` (không xóa cứng khỏi database).
+
+    Vì sao không dùng `session.delete(course)`?
+    Để bảo toàn toàn bộ lịch sử bài học (`lessons`), đăng ký (`enrollments`) và
+    tiến độ học tập (`lesson_progress`) liên quan đến khóa học này.
+    """
+    session = _get_session()
+    try:
+        course = session.scalar(select(Course).where(Course.id == course_id))
+        if course is None:
+            return jsonify({"error": "Không tìm thấy khóa học."}), 404
+
+        if course.status == CourseStatus.ARCHIVED:
+            return (
+                jsonify(
+                    {
+                        "message": "Khóa học đã được ẩn trước đó.",
+                        "course": _serialize_admin_course(course),
+                    }
+                ),
+                200,
+            )
+
+        course.status = CourseStatus.ARCHIVED
+        session.commit()
+        session.refresh(course)
+        return (
+            jsonify(
+                {
+                    "message": "Đã ẩn khóa học thành công.",
                     "course": _serialize_admin_course(course),
                 }
             ),
