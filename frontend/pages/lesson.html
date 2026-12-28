@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Học bài - Slearning</title>
+    <link rel="stylesheet" href="../assets/css/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="../index.html">Slearning</a>
+        <div class="header-right">
+          <nav class="main-nav" aria-label="Điều hướng chính">
+            <a href="../index.html">Khóa học</a>
+          </nav>
+          <div id="auth-nav" class="auth-nav" data-base-prefix="../"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container page-content">
+      <p class="back-nav">
+        <a id="back-to-course-link" href="../index.html" class="back-link">
+          &larr; Quay lại khóa học
+        </a>
+      </p>
+
+      <section id="lesson-state" class="state-box" aria-live="polite">
+        <p id="lesson-state-message">Đang kiểm tra trạng thái đăng nhập...</p>
+        <div id="lesson-state-actions" class="state-actions"></div>
+      </section>
+
+      <article id="lesson-content-card" class="course-detail lesson-card" hidden>
+        <div class="lesson-meta-row">
+          <span id="lesson-position" class="lesson-position"></span>
+          <span id="lesson-status-badge" class="lesson-status-badge status-incomplete">
+            Chưa hoàn thành
+          </span>
+        </div>
+
+        <h1 id="lesson-title" class="lesson-heading"></h1>
+
+        <section
+          id="lesson-video-section"
+          class="lesson-video-section"
+          aria-label="Video bài học"
+          hidden
+        >
+          <div id="lesson-video-container" class="lesson-video-container"></div>
+        </section>
+
+        <section class="lesson-body-section" aria-labelledby="lesson-body-heading">
+          <h2 id="lesson-body-heading">Nội dung bài học</h2>
+          <div id="lesson-body" class="lesson-body"></div>
+        </section>
+
+        <section class="lesson-progress-section" aria-labelledby="lesson-progress-heading">
+          <h2 id="lesson-progress-heading">Tiến độ học tập</h2>
+          <div class="lesson-progress-row">
+            <p id="lesson-completed-info" class="muted">Bạn chưa hoàn thành bài học này.</p>
+            <button id="complete-lesson-btn" type="button" class="btn btn-primary">
+              Đánh dấu đã hoàn thành
+            </button>
+          </div>
+          <div
+            id="complete-message"
+            class="state-box auth-message"
+            role="alert"
+            aria-live="polite"
+            hidden
+          ></div>
+        </section>
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p>Slearning Web &mdash; Nền tảng học trực tuyến.</p>
+      </div>
+    </footer>
+
+    <script src="../assets/js/main.js"></script>
+    <script src="../assets/js/lesson.js"></script>
+  </body>
+</html>

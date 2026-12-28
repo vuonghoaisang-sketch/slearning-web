@@ -38,8 +38,17 @@ def _get_session() -> Session:
     return session_factory()
 
 
-def _serialize_lesson(lesson: Lesson) -> dict[str, int | str | None]:
-    """Chuyển bản ghi Lesson thành JSON đầy đủ cho người học đã đăng ký."""
+def _serialize_lesson(
+    lesson: Lesson,
+    progress: LessonProgress | None = None,
+) -> dict[str, int | str | bool | None]:
+    """Chuyển bản ghi Lesson thành JSON đầy đủ kèm tiến độ cho người học đã đăng ký."""
+    is_completed = bool(progress is not None and progress.is_completed)
+    completed_at = (
+        progress.completed_at.isoformat()
+        if is_completed and progress is not None and progress.completed_at is not None
+        else None
+    )
     return {
         "id": lesson.id,
         "course_id": lesson.course_id,
@@ -47,6 +56,8 @@ def _serialize_lesson(lesson: Lesson) -> dict[str, int | str | None]:
         "content": lesson.content,
         "video_url": lesson.video_url,
         "position": lesson.position,
+        "is_completed": is_completed,
+        "completed_at": completed_at,
     }
 
 
@@ -90,7 +101,13 @@ def get_lesson_content(lesson_id: int) -> tuple[Response, int]:
         if error is not None or lesson is None:
             return error or (jsonify({"error": "Không tìm thấy bài học."}), 404)
 
-        return jsonify({"lesson": _serialize_lesson(lesson)}), 200
+        progress = session.scalar(
+            select(LessonProgress).where(
+                LessonProgress.user_id == current_user.id,
+                LessonProgress.lesson_id == lesson.id,
+            )
+        )
+        return jsonify({"lesson": _serialize_lesson(lesson, progress)}), 200
     finally:
         session.close()
 

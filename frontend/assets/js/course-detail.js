@@ -10,11 +10,14 @@ const detailPrice = document.getElementById("detail-price");
 const detailDescription = document.getElementById("detail-description");
 const enrollArea = document.getElementById("enroll-area");
 const enrollMessage = document.getElementById("enroll-message");
+const lessonsHint = document.getElementById("lessons-hint");
 const lessonsEmpty = document.getElementById("lessons-empty");
 const lessonsList = document.getElementById("lessons-list");
 
 let currentCourseId = null;
 let currentAuth = null;
+let currentLessons = [];
+let isCurrentUserEnrolled = false;
 let isEnrolling = false;
 
 function getCourseIdFromUrl() {
@@ -52,15 +55,24 @@ function hideEnrollMessage() {
   enrollMessage.className = "state-box auth-message";
 }
 
-function renderLessons(lessons) {
+function renderLessons(lessons, canAccessLessons = false) {
   lessonsList.replaceChildren();
 
   if (!Array.isArray(lessons) || lessons.length === 0) {
+    lessonsHint.hidden = true;
     lessonsEmpty.hidden = false;
     return;
   }
 
   lessonsEmpty.hidden = true;
+  if (canAccessLessons) {
+    lessonsHint.hidden = false;
+    lessonsHint.textContent = "Nhấn vào một bài học để mở trang học bài.";
+  } else {
+    lessonsHint.hidden = true;
+    lessonsHint.textContent = "";
+  }
+
   for (const lesson of lessons) {
     const item = document.createElement("li");
     item.className = "lesson-item";
@@ -73,9 +85,28 @@ function renderLessons(lessons) {
     title.className = "lesson-title";
     title.textContent = lesson.title;
 
-    // Chỉ hiển thị metadata công khai (position, title); không hiển thị content hay video_url.
-    item.appendChild(position);
-    item.appendChild(title);
+    // Chỉ tạo liên kết học bài khi tài khoản hiện tại là USER đã đăng ký khóa học.
+    // Backend vẫn luôn là nơi kiểm tra quyền truy cập cuối cùng tại GET /api/lessons/<id>.
+    if (canAccessLessons) {
+      item.classList.add("lesson-item-clickable");
+      const link = document.createElement("a");
+      link.className = "lesson-link";
+      link.href = `./lesson.html?id=${encodeURIComponent(lesson.id)}`;
+
+      const action = document.createElement("span");
+      action.className = "lesson-link-action";
+      action.textContent = "Học bài →";
+
+      link.appendChild(position);
+      link.appendChild(title);
+      link.appendChild(action);
+      item.appendChild(link);
+    } else {
+      // Chỉ hiển thị metadata công khai (position, title); không hiển thị content hay video_url.
+      item.appendChild(position);
+      item.appendChild(title);
+    }
+
     lessonsList.appendChild(item);
   }
 }
@@ -107,6 +138,9 @@ function renderAdminNotice() {
 }
 
 function renderAlreadyEnrolled() {
+  isCurrentUserEnrolled = true;
+  renderLessons(currentLessons, true);
+
   enrollArea.replaceChildren();
 
   const statusText = document.createElement("span");
@@ -156,6 +190,8 @@ async function handleEnrollClick(button) {
       clearAuth();
       renderAuthNav(null);
       currentAuth = { user: null, status: "unauthorized" };
+      isCurrentUserEnrolled = false;
+      renderLessons(currentLessons, false);
       renderGuestEnrollPrompt();
       showEnrollMessage(
         data.error || "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
@@ -252,11 +288,15 @@ async function checkIsEnrolled(courseId) {
 async function updateEnrollSection() {
   hideEnrollMessage();
   if (currentCourseId === null) {
+    isCurrentUserEnrolled = false;
+    renderLessons(currentLessons, false);
     enrollArea.replaceChildren();
     return;
   }
 
   if (!currentAuth) {
+    isCurrentUserEnrolled = false;
+    renderLessons(currentLessons, false);
     enrollArea.replaceChildren();
     const loading = document.createElement("span");
     loading.className = "muted";
@@ -267,11 +307,15 @@ async function updateEnrollSection() {
 
   const user = currentAuth.user;
   if (!user) {
+    isCurrentUserEnrolled = false;
+    renderLessons(currentLessons, false);
     renderGuestEnrollPrompt();
     return;
   }
 
   if (user.role === "ADMIN") {
+    isCurrentUserEnrolled = false;
+    renderLessons(currentLessons, false);
     renderAdminNotice();
     return;
   }
@@ -282,11 +326,24 @@ async function updateEnrollSection() {
   checking.textContent = "Đang kiểm tra trạng thái đăng ký...";
   enrollArea.appendChild(checking);
 
-  const check = await checkIsEnrolled(currentCourseId);
+  const expectedCourseId = currentCourseId;
+  const check = await checkIsEnrolled(expectedCourseId);
+  const stillSameUser =
+    currentCourseId === expectedCourseId &&
+    currentAuth &&
+    currentAuth.user &&
+    currentAuth.user.id === user.id &&
+    currentAuth.user.role === "USER";
+  if (!stillSameUser) {
+    return;
+  }
+
   if (check.status === "unauthorized") {
     clearAuth();
     renderAuthNav(null);
     currentAuth = { user: null, status: "unauthorized" };
+    isCurrentUserEnrolled = false;
+    renderLessons(currentLessons, false);
     renderGuestEnrollPrompt();
     return;
   }
@@ -294,6 +351,8 @@ async function updateEnrollSection() {
   if (check.enrolled) {
     renderAlreadyEnrolled();
   } else {
+    isCurrentUserEnrolled = false;
+    renderLessons(currentLessons, false);
     renderEnrollButton();
   }
 }
@@ -339,7 +398,8 @@ async function loadCourseDetail() {
     detailTitle.textContent = course.title;
     detailPrice.textContent = formatPrice(course.price);
     detailDescription.textContent = course.description || "Chưa có mô tả cho khóa học này.";
-    renderLessons(course.lessons);
+    currentLessons = Array.isArray(course.lessons) ? course.lessons : [];
+    renderLessons(currentLessons, isCurrentUserEnrolled);
 
     detailStateBox.hidden = true;
     courseDetail.hidden = false;
