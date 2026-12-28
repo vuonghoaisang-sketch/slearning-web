@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chi tiết khóa học - Slearning</title>
+    <link rel="stylesheet" href="../assets/css/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="../index.html">Slearning</a>
+        <nav class="main-nav" aria-label="Điều hướng chính">
+          <a href="../index.html">Khóa học</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container page-content">
+      <p class="back-nav">
+        <a href="../index.html" class="back-link">&larr; Quay lại danh sách khóa học</a>
+      </p>
+
+      <section id="detail-state" class="state-box" aria-live="polite" hidden>
+        <p id="detail-state-message"></p>
+        <button id="detail-retry-btn" type="button" class="btn btn-secondary" hidden>
+          Thử lại
+        </button>
+      </section>
+
+      <article id="course-detail" class="course-detail" hidden>
+        <div class="detail-header">
+          <div id="detail-thumbnail" class="detail-thumbnail"></div>
+          <div class="detail-info">
+            <h1 id="detail-title"></h1>
+            <p id="detail-price" class="detail-price"></p>
+            <p id="detail-description" class="detail-description"></p>
+          </div>
+        </div>
+
+        <section class="lessons-section" aria-labelledby="lessons-heading">
+          <h2 id="lessons-heading">Danh sách bài học</h2>
+          <p id="lessons-empty" class="muted" hidden>Khóa học này chưa có bài học nào.</p>
+          <ol id="lessons-list" class="lessons-list"></ol>
+        </section>
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p>Slearning Web &mdash; Nền tảng học trực tuyến.</p>
+      </div>
+    </footer>
+
+    <script src="../assets/js/main.js"></script>
+    <script src="../assets/js/course-detail.js"></script>
+  </body>
+</html>
