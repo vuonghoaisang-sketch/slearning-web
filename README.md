@@ -21,15 +21,14 @@ Cả Website và ứng dụng Android (Flutter) đều kết nối tới **một
 - Đăng ký khóa học (giả lập, không thanh toán thật):
   - Đăng ký khóa học cho `USER`: `POST /api/courses/<id>/enroll`.
   - Khóa học của tôi: `GET /api/my-courses`.
-- Trang Frontend cơ bản (`frontend/index.html`) kiểm tra kết nối tới `GET /api/health`.
-- Bộ kiểm thử tự động `pytest` (62 test), cấu hình `Ruff`, `mypy` và workflow GitHub Actions (`.github/workflows/ci.yml`).
+- Trang Frontend công khai (HTML5/CSS3/Vanilla JS):
+  - Danh sách khóa học (`frontend/index.html`): tìm kiếm theo tên, phân trang, trạng thái loading/rỗng/lỗi.
+  - Chi tiết khóa học (`frontend/pages/course-detail.html?id=<id>`): hiển thị thông tin khóa học và metadata bài học theo thứ tự.
+- Bộ kiểm thử tự động `pytest` (125 test), cấu hình `Ruff`, `mypy` và workflow GitHub Actions (`.github/workflows/ci.yml`).
 
 **Chưa triển khai:**
-- API xem nội dung chi tiết bài học (`content`, `video_url`) và đánh dấu hoàn thành bài học (`lesson_progress`).
-- API quản trị khóa học/bài học cho `ADMIN` (thêm, sửa, ẩn/xóa).
-- Các trang giao diện Website cho đăng ký, đăng nhập, danh sách/chi tiết khóa học, khóa học của tôi và trang quản trị.
+- Các trang giao diện Website cho đăng ký, đăng nhập, khóa học của tôi, xem nội dung bài học, đánh dấu hoàn thành và trang quản trị `ADMIN`.
 - Cơ chế thu hồi JWT phía server (JWT blacklist) khi đăng xuất; hiện phía client chỉ cần xóa token đã lưu.
-- Kiểm tra workflow GitHub Actions trực tiếp trên remote GitHub (sẽ chạy khi repository được push).
 
 ## Công nghệ sử dụng
 
@@ -47,9 +46,14 @@ slearning-web/
 ├── frontend/
 │   ├── assets/
 │   │   ├── css/styles.css
-│   │   ├── js/main.js
+│   │   ├── js/
+│   │   │   ├── main.js
+│   │   │   ├── courses.js
+│   │   │   └── course-detail.js
 │   │   └── images/.gitkeep
-│   ├── pages/.gitkeep
+│   ├── pages/
+│   │   ├── .gitkeep
+│   │   └── course-detail.html
 │   └── index.html
 ├── backend/
 │   ├── app/
@@ -204,7 +208,17 @@ Mở một cửa sổ terminal khác tại thư mục gốc dự án và phục 
 python -m http.server 5500 --directory frontend
 ```
 
-Sau đó truy cập `http://localhost:5500` trên trình duyệt. Trang chủ sẽ tự gọi `http://127.0.0.1:5000/api/health` và hiển thị trạng thái kết nối.
+Sau đó truy cập `http://localhost:5500` trên trình duyệt để xem danh sách khóa học (tự gọi `GET /api/courses`), tìm kiếm, phân trang và mở trang chi tiết (`./pages/course-detail.html?id=<id>`, gọi `GET /api/courses/<id>`).
+
+### Cấu hình địa chỉ Backend API (tùy chọn)
+
+Mặc định Frontend gọi `http://127.0.0.1:5000`. Nếu Backend chạy ở địa chỉ/cổng khác, khai báo biến `window.SLEARNING_API_BASE_URL` trước thẻ `<script src="...main.js">`, đồng thời thêm origin Frontend vào `CORS_ORIGINS` trong `.env`.
+
+### Kiểm tra kết nối giữa Frontend và Backend
+
+1. Xác nhận Backend trả `200`: `Invoke-RestMethod http://127.0.0.1:5000/api/health`.
+2. Xác nhận API danh sách khóa học trả `200`: `Invoke-RestMethod http://127.0.0.1:5000/api/courses`.
+3. Mở `http://localhost:5500` và kiểm tra DevTools → Network không bị lỗi CORS hay `Failed to fetch`.
 
 ## 6. Kiểm thử và kiểm tra chất lượng mã
 
