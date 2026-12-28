@@ -237,6 +237,29 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 
 **Lỗi thường gặp:** `401` (thiếu/sai token), `403` (tài khoản `ADMIN`).
 
+### Xem nội dung bài học
+
+- **Method & Path:** `GET /api/lessons/{lesson_id}`
+- **Xác thực:** Bắt buộc JWT hợp lệ (`Authorization: Bearer <access_token>`) với quyền `USER` và đã đăng ký khóa học chứa bài học đó.
+- **Mục đích:** Trả nội dung chi tiết bài học gồm `content` và `video_url`. Tài khoản `ADMIN` không truy cập endpoint này trong phạm vi MVP hiện tại.
+
+**Phản hồi thành công (`200 OK`):**
+
+```json
+{
+  "lesson": {
+    "id": 1,
+    "course_id": 1,
+    "title": "Bài học đầu tiên",
+    "content": "Nội dung bài học...",
+    "video_url": "https://example.com/video",
+    "position": 1
+  }
+}
+```
+
+**Lỗi thường gặp:** `401` (thiếu/sai token), `403` (chưa đăng ký khóa học hoặc tài khoản `ADMIN`), `404` (bài học không tồn tại).
+
 ### Định dạng lỗi mặc định
 
 ```json
@@ -254,7 +277,6 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 | Admin Courses | POST | `/api/admin/courses` | `ADMIN` | Thêm khóa học |
 | Admin Courses | PUT/PATCH | `/api/admin/courses/{id}` | `ADMIN` | Cập nhật khóa học |
 | Admin Courses | DELETE | `/api/admin/courses/{id}` | `ADMIN` | Xóa hoặc chuyển sang `ARCHIVED` |
-| Lessons | GET | `/api/lessons/{id}` | `USER` đã đăng ký / `ADMIN` | Xem nội dung và `video_url` |
 | Progress | POST | `/api/lessons/{id}/complete` | `USER` đã đăng ký | Đánh dấu bài học đã hoàn thành |
 
 Chi tiết request/response của các endpoint dự kiến sẽ được cập nhật khi từng giai đoạn được triển khai.
