@@ -1,0 +1,212 @@
+"""API quản trị khóa học dành riêng cho tài khoản ADMIN.
+
+Các endpoint hiện có:
+- `POST /api/admin/courses`: tạo khóa học mới với trạng thái mặc định `DRAFT`.
+- `PUT /api/admin/courses/<int:course_id>`: cập nhật từng phần thông tin khóa học.
+
+Nguyên tắc phân quyền và bảo mật dữ liệu:
+- Bắt buộc JWT hợp lệ và role `ADMIN` (thông qua `@admin_required`).
+- Khi tạo mới, backend luôn tự gán `status = DRAFT`, bỏ qua `status`, `id`, `created_at`.
+- Khi cập nhật, chỉ chấp nhận các trường cho phép (`title`, `description`, `thumbnail`,
+  `price`, `status`); không cho phép sửa `id`, `created_at` hoặc trường ngoài danh sách.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+
+from flask import Blueprint, Response, current_app, jsonify, request
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.models.course import Course, CourseStatus
+from app.routes.courses import _serialize_course
+from app.utils.auth import admin_required
+
+admin_courses_bp = Blueprint("admin_courses", __name__, url_prefix="/api/admin/courses")
+
+_TITLE_MAX_LENGTH = 200
+_THUMBNAIL_MAX_LENGTH = 500
+_MAX_PRICE = Decimal("9999999999.99")
+
+
+def _get_session() -> Session:
+    """Tạo SQLAlchemy Session từ session factory đã gắn vào Flask app."""
+    session_factory: sessionmaker[Session] = current_app.extensions["db_session_factory"]
+    return session_factory()
+
+
+def _serialize_admin_course(course: Course) -> dict[str, object]:
+    """Chuyển Course thành JSON cho API quản trị (có kèm status và created_at)."""
+    return {
+        **_serialize_course(course),
+        "status": course.status,
+        "created_at": course.created_at.isoformat(),
+    }
+
+
+def _parse_title(raw_title: object) -> tuple[str | None, str | None]:
+    """Kiểm tra tên khóa học bắt buộc, không rỗng và tối đa 200 ký tự."""
+    if not isinstance(raw_title, str):
+        return None, "Vui lòng nhập title hợp lệ."
+    title = raw_title.strip()
+    if not title:
+        return None, "Tên khóa học (title) không được để trống."
+    if len(title) > _TITLE_MAX_LENGTH:
+        return None, f"Tên khóa học không được vượt quá {_TITLE_MAX_LENGTH} ký tự."
+    return title, None
+
+
+def _parse_thumbnail(raw_thumbnail: object) -> tuple[str | None, str | None]:
+    """Kiểm tra đường dẫn ảnh bìa (chuỗi <= 500 ký tự hoặc null)."""
+    if raw_thumbnail is None:
+        return None, None
+    if not isinstance(raw_thumbnail, str):
+        return None, "Ảnh bìa (thumbnail) phải là chuỗi hoặc null."
+    cleaned = raw_thumbnail.strip()
+    if len(cleaned) > _THUMBNAIL_MAX_LENGTH:
+        return None, f"Đường dẫn ảnh bìa không được vượt quá {_THUMBNAIL_MAX_LENGTH} ký tự."
+    return (cleaned or None), None
+
+
+def _parse_price(raw_price: object, *, allow_default: bool = True) -> Decimal | None:
+    """Kiểm tra và chuyển giá khóa học sang Decimal không âm hợp lệ cho Numeric(12, 2)."""
+    if raw_price is None or raw_price == "":
+        return Decimal("0.00") if allow_default else None
+    # bool là lớp con của int trong Python nên phải loại trừ riêng để tránh True -> 1.
+    if isinstance(raw_price, bool) or not isinstance(raw_price, int | float | str):
+        return None
+    try:
+        price = Decimal(str(raw_price).strip())
+    except InvalidOperation:
+        return None
+    if not price.is_finite() or price < 0 or price > _MAX_PRICE:
+        return None
+    return price.quantize(Decimal("0.01"))
+
+
+@admin_courses_bp.post("")
+@admin_required
+def create_course() -> tuple[Response, int]:
+    """Tạo khóa học mới (`status = DRAFT`) do tài khoản `ADMIN` thực hiện."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Dữ liệu gửi lên phải là JSON hợp lệ."}), 400
+
+    title, title_error = _parse_title(data.get("title"))
+    if title_error is not None or title is None:
+        return jsonify({"error": title_error}), 400
+
+    raw_description = data.get("description")
+    if raw_description is None:
+        description = ""
+    elif isinstance(raw_description, str):
+        description = raw_description.strip()
+    else:
+        return jsonify({"error": "Mô tả khóa học (description) phải là chuỗi."}), 400
+
+    thumbnail, thumbnail_error = _parse_thumbnail(data.get("thumbnail"))
+    if thumbnail_error is not None:
+        return jsonify({"error": thumbnail_error}), 400
+
+    price = _parse_price(data.get("price"), allow_default=True)
+    if price is None:
+        return jsonify({"error": "Giá khóa học (price) phải là số hợp lệ và không âm."}), 400
+
+    # Luôn đặt status = DRAFT; bỏ qua id, created_at hoặc status nếu client gửi kèm.
+    course = Course(
+        title=title,
+        description=description,
+        thumbnail=thumbnail,
+        price=price,
+        status=CourseStatus.DRAFT,
+    )
+
+    session = _get_session()
+    try:
+        session.add(course)
+        session.commit()
+        session.refresh(course)
+        return (
+            jsonify(
+                {
+                    "message": "Tạo khóa học thành công.",
+                    "course": _serialize_admin_course(course),
+                }
+            ),
+            201,
+        )
+    finally:
+        session.close()
+
+
+@admin_courses_bp.put("/<int:course_id>")
+@admin_required
+def update_course(course_id: int) -> tuple[Response, int]:
+    """Cập nhật từng phần thông tin khóa học; trường nào không gửi thì giữ nguyên."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Dữ liệu gửi lên phải là JSON hợp lệ."}), 400
+
+    session = _get_session()
+    try:
+        course = session.scalar(select(Course).where(Course.id == course_id))
+        if course is None:
+            return jsonify({"error": "Không tìm thấy khóa học."}), 404
+
+        if "title" in data:
+            title, title_error = _parse_title(data["title"])
+            if title_error is not None or title is None:
+                return jsonify({"error": title_error}), 400
+            course.title = title
+
+        if "description" in data:
+            raw_description = data["description"]
+            if not isinstance(raw_description, str):
+                return jsonify({"error": "Mô tả khóa học (description) phải là chuỗi."}), 400
+            course.description = raw_description.strip()
+
+        if "thumbnail" in data:
+            thumbnail, thumbnail_error = _parse_thumbnail(data["thumbnail"])
+            if thumbnail_error is not None:
+                return jsonify({"error": thumbnail_error}), 400
+            course.thumbnail = thumbnail
+
+        if "price" in data:
+            price = _parse_price(data["price"], allow_default=False)
+            if price is None:
+                return (
+                    jsonify({"error": "Giá khóa học (price) phải là số hợp lệ và không âm."}),
+                    400,
+                )
+            course.price = price
+
+        if "status" in data:
+            raw_status = data["status"]
+            if not isinstance(raw_status, str) or raw_status not in CourseStatus.ALL:
+                return (
+                    jsonify(
+                        {
+                            "error": (
+                                "Trạng thái (status) chỉ chấp nhận DRAFT, PUBLISHED hoặc ARCHIVED."
+                            )
+                        }
+                    ),
+                    400,
+                )
+            course.status = raw_status
+
+        # Bỏ qua id, created_at và mọi trường ngoài danh sách cho phép.
+        session.commit()
+        session.refresh(course)
+        return (
+            jsonify(
+                {
+                    "message": "Cập nhật khóa học thành công.",
+                    "course": _serialize_admin_course(course),
+                }
+            ),
+            200,
+        )
+    finally:
+        session.close()
