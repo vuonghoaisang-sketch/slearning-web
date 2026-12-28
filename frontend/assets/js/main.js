@@ -1,9 +1,12 @@
-// Cấu hình dùng chung cho Frontend Slearning Web.
+// Cấu hình và tiện ích dùng chung cho Frontend Slearning Web.
 // Có thể ghi đè địa chỉ Backend qua `window.SLEARNING_API_BASE_URL` trước khi nạp file này.
 const API_BASE_URL = (window.SLEARNING_API_BASE_URL || "http://127.0.0.1:5000").replace(
   /\/+$/,
   ""
 );
+
+const TOKEN_STORAGE_KEY = "slearning_access_token";
+const USER_STORAGE_KEY = "slearning_current_user";
 
 function formatPrice(price) {
   const numericPrice = Number(price);
@@ -47,3 +50,156 @@ function fillThumbnail(container, thumbnailUrl, courseTitle) {
   });
   container.appendChild(img);
 }
+
+function getStoredToken() {
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+function getStoredUser() {
+  const raw = window.localStorage.getItem(USER_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && typeof parsed.username === "string") {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveAuth(token, user) {
+  window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  if (user && typeof user === "object") {
+    window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  }
+}
+
+function clearAuth() {
+  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  window.localStorage.removeItem(USER_STORAGE_KEY);
+}
+
+// Kiểm tra token hiện tại bằng GET /api/auth/me.
+// Trả về { status: "ok", user }, { status: "unauthorized" }, { status: "none" } hoặc { status: "error" }.
+async function verifyStoredSession() {
+  const token = getStoredToken();
+  if (!token) {
+    clearAuth();
+    return { status: "none", user: null };
+  }
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (response.status === 401) {
+      clearAuth();
+      return { status: "unauthorized", user: null };
+    }
+
+    if (!response.ok) {
+      return { status: "error", user: getStoredUser() };
+    }
+
+    const data = await response.json();
+    if (!data || !data.user || typeof data.user !== "object") {
+      clearAuth();
+      return { status: "unauthorized", user: null };
+    }
+
+    saveAuth(token, data.user);
+    return { status: "ok", user: data.user };
+  } catch (error) {
+    console.error("Không thể kiểm tra phiên đăng nhập qua /api/auth/me:", error);
+    // Không xóa token khi chỉ bị lỗi mạng tạm thời; giao diện vẫn hoạt động bình thường.
+    return { status: "error", user: getStoredUser() };
+  }
+}
+
+function getRoleLabel(role) {
+  return role === "ADMIN" ? "Quản trị" : "Học viên";
+}
+
+function renderAuthNav(user) {
+  const navContainer = document.getElementById("auth-nav");
+  if (!navContainer) {
+    return;
+  }
+
+  const basePrefix = navContainer.dataset.basePrefix || "./";
+  navContainer.replaceChildren();
+
+  if (!user) {
+    const loginLink = document.createElement("a");
+    loginLink.className = "btn btn-secondary btn-sm";
+    loginLink.href = `${basePrefix}pages/login.html`;
+    loginLink.textContent = "Đăng nhập";
+
+    const registerLink = document.createElement("a");
+    registerLink.className = "btn btn-primary btn-sm";
+    registerLink.href = `${basePrefix}pages/register.html`;
+    registerLink.textContent = "Đăng ký";
+
+    navContainer.appendChild(loginLink);
+    navContainer.appendChild(registerLink);
+    return;
+  }
+
+  const userChip = document.createElement("span");
+  userChip.className = "user-chip";
+
+  const userName = document.createElement("span");
+  userName.className = "user-name";
+  userName.textContent = user.username;
+
+  const roleBadge = document.createElement("span");
+  roleBadge.className = user.role === "ADMIN" ? "role-badge role-admin" : "role-badge role-user";
+  roleBadge.textContent = getRoleLabel(user.role);
+
+  userChip.appendChild(userName);
+  userChip.appendChild(roleBadge);
+
+  const logoutBtn = document.createElement("button");
+  logoutBtn.type = "button";
+  logoutBtn.className = "btn btn-secondary btn-sm";
+  logoutBtn.textContent = "Đăng xuất";
+  logoutBtn.addEventListener("click", () => {
+    clearAuth();
+    renderAuthNav(null);
+    document.dispatchEvent(new CustomEvent("slearning:auth-changed", { detail: { user: null } }));
+  });
+
+  navContainer.appendChild(userChip);
+  navContainer.appendChild(logoutBtn);
+}
+
+async function initAuthHeader() {
+  const navContainer = document.getElementById("auth-nav");
+  if (!navContainer) {
+    return;
+  }
+
+  // Hiển thị tạm thông tin cache để tránh nhấp nháy, sau đó xác thực lại với Backend.
+  renderAuthNav(getStoredToken() ? getStoredUser() : null);
+
+  const result = await verifyStoredSession();
+  if (result.status === "ok" || result.status === "unauthorized" || result.status === "none") {
+    renderAuthNav(result.user);
+    document.dispatchEvent(
+      new CustomEvent("slearning:auth-changed", { detail: { user: result.user, status: result.status } })
+    );
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  initAuthHeader();
+});
