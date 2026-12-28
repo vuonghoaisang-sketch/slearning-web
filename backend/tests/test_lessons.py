@@ -9,11 +9,15 @@ import bcrypt
 import jwt
 from flask import Flask
 from flask.testing import FlaskClient
+from pytest import MonkeyPatch
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.course import Course, CourseStatus
 from app.models.enrollment import Enrollment
 from app.models.lesson import Lesson
+from app.models.lesson_progress import LessonProgress
 from app.models.user import User, UserRole
 
 
@@ -218,3 +222,253 @@ def test_public_course_apis_do_not_expose_lesson_content_or_video_url(
     lesson_meta = detail_payload["course"]["lessons"][0]
     assert "content" not in lesson_meta
     assert "video_url" not in lesson_meta
+
+
+def test_complete_lesson_requires_valid_token(app: Flask, client: FlaskClient) -> None:
+    """Không gửi token hoặc token không hợp lệ đều phải trả HTTP 401."""
+    _, lesson = _seed_course_with_lesson(app, course_title="Python cơ bản")
+
+    assert client.post(f"/api/lessons/{lesson.id}/complete").status_code == 401
+    assert (
+        client.post(
+            f"/api/lessons/{lesson.id}/complete",
+            headers={"Authorization": "Bearer invalid.jwt.token"},
+        ).status_code
+        == 401
+    )
+
+
+def test_complete_lesson_not_found_returns_404(app: Flask, client: FlaskClient) -> None:
+    """Đánh dấu hoàn thành lesson_id không tồn tại phải trả HTTP 404."""
+    user = _seed_user(app, username="hocvien_c1", email="hvc1@example.com")
+
+    response = client.post("/api/lessons/99999/complete", headers=_auth_header(app, user))
+    assert response.status_code == 404
+
+
+def test_complete_lesson_unenrolled_user_returns_403(app: Flask, client: FlaskClient) -> None:
+    """USER chưa đăng ký khóa học không thể đánh dấu hoàn thành bài học (HTTP 403)."""
+    user = _seed_user(app, username="hocvien_c2", email="hvc2@example.com")
+    _, lesson = _seed_course_with_lesson(app, course_title="Flask cơ bản")
+
+    response = client.post(
+        f"/api/lessons/{lesson.id}/complete",
+        headers=_auth_header(app, user),
+    )
+    assert response.status_code == 403
+
+
+def test_complete_lesson_success_and_idempotent(app: Flask, client: FlaskClient) -> None:
+    """Gọi hoàn thành lần đầu lưu DB; gọi lại giữ nguyên completed_at và không tạo bản ghi trùng."""
+    user = _seed_user(app, username="hocvien_c3", email="hvc3@example.com")
+    course, lesson = _seed_course_with_lesson(app, course_title="SQL cơ bản")
+    _enroll_user(app, user_id=user.id, course_id=course.id)
+    headers = _auth_header(app, user)
+
+    first = client.post(f"/api/lessons/{lesson.id}/complete", headers=headers)
+    assert first.status_code == 200
+    assert first.get_json() == {"message": "Bài học đã được đánh dấu hoàn thành."}
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        first_record = session.scalar(
+            select(LessonProgress).where(
+                LessonProgress.user_id == user.id,
+                LessonProgress.lesson_id == lesson.id,
+            )
+        )
+        assert first_record is not None
+        assert first_record.is_completed is True
+        assert first_record.completed_at is not None
+        first_completed_at = first_record.completed_at
+
+    second = client.post(f"/api/lessons/{lesson.id}/complete", headers=headers)
+    assert second.status_code == 200
+    assert second.get_json() == {"message": "Bài học này đã được đánh dấu hoàn thành trước đó."}
+
+    with session_factory() as session:
+        count = session.scalar(
+            select(func.count(LessonProgress.id)).where(
+                LessonProgress.user_id == user.id,
+                LessonProgress.lesson_id == lesson.id,
+            )
+        )
+        assert count == 1
+        second_record = session.scalar(
+            select(LessonProgress).where(
+                LessonProgress.user_id == user.id,
+                LessonProgress.lesson_id == lesson.id,
+            )
+        )
+        assert second_record is not None
+        assert second_record.is_completed is True
+        assert second_record.completed_at == first_completed_at
+
+
+def test_complete_lesson_updates_existing_incomplete_progress(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Nếu đã có bản ghi LessonProgress với is_completed=False thì cập nhật thành True."""
+    user = _seed_user(app, username="hocvien_c4", email="hvc4@example.com")
+    course, lesson = _seed_course_with_lesson(app, course_title="Python nâng cao")
+    _enroll_user(app, user_id=user.id, course_id=course.id)
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        session.add(
+            LessonProgress(
+                user_id=user.id,
+                lesson_id=lesson.id,
+                is_completed=False,
+                completed_at=None,
+            )
+        )
+        session.commit()
+
+    response = client.post(
+        f"/api/lessons/{lesson.id}/complete",
+        headers=_auth_header(app, user),
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {"message": "Bài học đã được đánh dấu hoàn thành."}
+
+    with session_factory() as session:
+        count = session.scalar(
+            select(func.count(LessonProgress.id)).where(
+                LessonProgress.user_id == user.id,
+                LessonProgress.lesson_id == lesson.id,
+            )
+        )
+        record = session.scalar(
+            select(LessonProgress).where(
+                LessonProgress.user_id == user.id,
+                LessonProgress.lesson_id == lesson.id,
+            )
+        )
+        assert count == 1
+        assert record is not None
+        assert record.is_completed is True
+        assert record.completed_at is not None
+
+
+def test_complete_lesson_integrity_error_with_existing_completed_record(
+    app: Flask,
+    client: FlaskClient,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Khi IntegrityError xảy ra nhưng bản ghi hoàn thành đã tồn tại thì trả HTTP 200."""
+    user = _seed_user(app, username="hocvien_c5", email="hvc5@example.com")
+    course, lesson = _seed_course_with_lesson(app, course_title="Flask nâng cao")
+    _enroll_user(app, user_id=user.id, course_id=course.id)
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    real_commit = Session.commit
+
+    def fake_commit_after_concurrent_insert(self: Session) -> None:
+        # Mô phỏng request khác đã kịp ghi và commit bản ghi hoàn thành trước.
+        with session_factory() as other_session:
+            other_session.add(
+                LessonProgress(
+                    user_id=user.id,
+                    lesson_id=lesson.id,
+                    is_completed=True,
+                    completed_at=datetime.now(UTC),
+                )
+            )
+            real_commit(other_session)
+        raise IntegrityError("INSERT INTO lesson_progress ...", {}, Exception("UNIQUE constraint"))
+
+    monkeypatch.setattr(Session, "commit", fake_commit_after_concurrent_insert)
+
+    response = client.post(
+        f"/api/lessons/{lesson.id}/complete",
+        headers=_auth_header(app, user),
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {"message": "Bài học này đã được đánh dấu hoàn thành trước đó."}
+
+
+def test_complete_lesson_integrity_error_without_completed_record_returns_500(
+    app: Flask,
+    client: FlaskClient,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Nếu IntegrityError mà DB không có bản ghi hoàn thành thì không được trả HTTP 200."""
+    user = _seed_user(app, username="hocvien_c6", email="hvc6@example.com")
+    course, lesson = _seed_course_with_lesson(app, course_title="Alembic cơ bản")
+    _enroll_user(app, user_id=user.id, course_id=course.id)
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+
+    def fake_commit_error(self: Session) -> None:
+        raise IntegrityError("INSERT INTO lesson_progress ...", {}, Exception("FK constraint"))
+
+    monkeypatch.setattr(Session, "commit", fake_commit_error)
+
+    response = client.post(
+        f"/api/lessons/{lesson.id}/complete",
+        headers=_auth_header(app, user),
+    )
+
+    assert response.status_code == 500
+    payload = response.get_json()
+    assert payload is not None
+    assert payload["status_code"] == 500
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        record = session.scalar(
+            select(LessonProgress).where(
+                LessonProgress.user_id == user.id,
+                LessonProgress.lesson_id == lesson.id,
+            )
+        )
+        assert record is None
+
+
+def test_complete_lesson_admin_returns_403(app: Flask, client: FlaskClient) -> None:
+    """Tài khoản ADMIN không được sử dụng API đánh dấu hoàn thành bài học."""
+    admin = _seed_user(app, username="admin_c", email="adminc@example.com", role=UserRole.ADMIN)
+    _, lesson = _seed_course_with_lesson(app, course_title="Docker cơ bản")
+
+    response = client.post(
+        f"/api/lessons/{lesson.id}/complete",
+        headers=_auth_header(app, admin),
+    )
+    assert response.status_code == 403
+
+
+def test_user_cannot_complete_lesson_of_other_users_course(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """USER A không thể đánh dấu hoàn thành bài học thuộc khóa học của USER B."""
+    user_a = _seed_user(app, username="comp_a", email="compa@example.com")
+    user_b = _seed_user(app, username="comp_b", email="compb@example.com")
+    course_a, lesson_a = _seed_course_with_lesson(app, course_title="Khóa A")
+    course_b, lesson_b = _seed_course_with_lesson(app, course_title="Khóa B")
+
+    _enroll_user(app, user_id=user_a.id, course_id=course_a.id)
+    _enroll_user(app, user_id=user_b.id, course_id=course_b.id)
+
+    headers_a = _auth_header(app, user_a)
+    assert client.post(f"/api/lessons/{lesson_a.id}/complete", headers=headers_a).status_code == 200
+    assert (
+        client.post(
+            f"/api/lessons/{lesson_b.id}/complete?user_id={user_b.id}",
+            json={"user_id": user_b.id},
+            headers={**headers_a, "X-User-Id": str(user_b.id)},
+        ).status_code
+        == 403
+    )
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        other_record = session.scalar(
+            select(LessonProgress).where(
+                LessonProgress.lesson_id == lesson_b.id,
+            )
+        )
+        assert other_record is None
