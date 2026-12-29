@@ -94,22 +94,23 @@ erDiagram
 
 ### Người học (`USER`)
 
-- Đăng ký và đăng nhập — **Đã hoàn thành (Backend API)**.
-- Xem thông tin tài khoản hiện tại (`GET /api/auth/me`) — **Đã hoàn thành (Backend API)**.
-- Xem danh sách khóa học — **Đã hoàn thành (Backend API)**.
-- Xem chi tiết khóa học (metadata bài học) — **Đã hoàn thành (Backend API)**.
-- Đăng ký khóa học (giả lập, không thanh toán thật) — **Đã hoàn thành (Backend API)**.
-- Xem các khóa học của tôi (`GET /api/my-courses`) — **Đã hoàn thành (Backend API)**.
-- Xem nội dung bài học (`content`, `video_url`) — **Chưa triển khai**.
-- Đánh dấu bài học đã hoàn thành — **Chưa triển khai**.
-- Giao diện người học trên Website — **Chưa triển khai** (hiện chỉ có trang kiểm tra `GET /api/health`).
+- Đăng ký và đăng nhập — **Đã hoàn thành (Backend API & Frontend)**.
+- Xem thông tin tài khoản hiện tại (`GET /api/auth/me`) — **Đã hoàn thành (Backend API & Frontend)**.
+- Xem danh sách khóa học — **Đã hoàn thành (Backend API & Frontend)**.
+- Xem chi tiết khóa học (metadata bài học) — **Đã hoàn thành (Backend API & Frontend)**.
+- Đăng ký khóa học (giả lập, không thanh toán thật) — **Đã hoàn thành (Backend API & Frontend)**.
+- Xem các khóa học của tôi (`GET /api/my-courses`) — **Đã hoàn thành (Backend API & Frontend)**.
+- Xem nội dung bài học (`content`, `video_url`) — **Đã hoàn thành (Backend API & Frontend)**.
+- Đánh dấu bài học đã hoàn thành — **Đã hoàn thành (Backend API & Frontend)**.
 
 ### Quản trị viên (`ADMIN`)
 
-- Đăng nhập và xác thực quyền `ADMIN` — **Đã hoàn thành (Backend API)**.
-- Thêm khóa học — **Chưa triển khai**.
-- Chỉnh sửa khóa học — **Chưa triển khai**.
-- Xóa hoặc ẩn khóa học theo quy tắc bảo toàn dữ liệu — **Chưa triển khai**.
+- Đăng nhập và xác thực quyền `ADMIN` — **Đã hoàn thành (Backend API & Frontend)**.
+- Xem danh sách tất cả khóa học (`DRAFT`, `PUBLISHED`, `ARCHIVED`) — **Đã hoàn thành (Backend API & Frontend)**.
+- Thêm khóa học — **Đã hoàn thành (Backend API & Frontend)**.
+- Chỉnh sửa khóa học (bao gồm trạng thái) — **Đã hoàn thành (Backend API & Frontend)**.
+- Ẩn/lưu trữ khóa học (`ARCHIVED`, bảo toàn dữ liệu) — **Đã hoàn thành (Backend API & Frontend)**.
+- Quản lý bài học (`lessons` CRUD) — **Chưa triển khai**.
 
 ### Ngoài phạm vi MVP
 
@@ -117,10 +118,8 @@ Không triển khai giỏ hàng, thanh toán thật, chat, diễn đàn hoặc M
 
 ## 5. Lộ trình triển khai
 
-1. **Giai đoạn 1 (Đã hoàn thành):** Thiết lập nền tảng thư mục, Flask Backend, cấu hình PostgreSQL/Docker Compose, 5 model MVP + migration Alembic, endpoint `GET /api/health`, Frontend kiểm tra kết nối, pytest và cấu hình CI.
-2. **Giai đoạn 2 (Đã hoàn thành Backend API):** Đăng ký, đăng nhập, băm mật khẩu bằng `bcrypt`, xác thực JWT (`GET /api/auth/me`) và phân quyền `USER`/`ADMIN`.
-3. **Giai đoạn 3 (Đang thực hiện):**
-   - **Đã hoàn thành (Backend API):** API công khai `GET /api/courses` và `GET /api/courses/<id>`, API đăng ký `POST /api/courses/<id>/enroll` và `GET /api/my-courses`.
-   - **Chưa triển khai:** API xem nội dung bài học, đánh dấu hoàn thành bài học và CRUD khóa học/bài học cho `ADMIN`.
-4. **Giai đoạn 4 (Chưa triển khai):** Giao diện Website cho người học và quản trị viên.
-5. **Giai đoạn 5 (Chưa triển khai):** Hoàn thiện kiểm thử tích hợp với PostgreSQL thật, kiểm chứng CI trên GitHub và phối hợp tích hợp với `slearning-android`.
+1. **Giai đoạn 1 (Đã hoàn thành):** Thiết lập nền tảng thư mục, Flask Backend, cấu hình PostgreSQL/Docker Compose, 5 model MVP + migration Alembic, endpoint `GET /api/health`, pytest và cấu hình CI.
+2. **Giai đoạn 2 (Đã hoàn thành):** Đăng ký, đăng nhập, băm mật khẩu bằng `bcrypt`, xác thực JWT (`GET /api/auth/me`) và phân quyền `USER`/`ADMIN`.
+3. **Giai đoạn 3 (Đã hoàn thành):** API công khai khóa học, đăng ký khóa học, khóa học của tôi, nội dung bài học, đánh dấu hoàn thành kèm trạng thái tiến độ và CRUD/list/archive khóa học cho `ADMIN`.
+4. **Giai đoạn 4 (Đã hoàn thành):** Giao diện Website cho người học và quản trị viên (`index.html`, `course-detail.html`, `register.html`, `login.html`, `my-courses.html`, `lesson.html`, `admin-courses.html`).
+5. **Giai đoạn 5 (Đang hoàn thiện):** Đã hoàn thành kiểm thử tích hợp với PostgreSQL thật qua Docker và kiểm thử luồng giao diện trên trình duyệt (Task 08.6); tiếp theo là phối hợp tích hợp với `slearning-android`.
