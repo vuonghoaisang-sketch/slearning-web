@@ -190,6 +190,18 @@ function renderAuthNav(user) {
     navContainer.appendChild(myCoursesLink);
   }
 
+  // Chỉ hiển thị liên kết "Quản lý khóa học" cho tài khoản ADMIN.
+  if (user.role === "ADMIN") {
+    const adminCoursesLink = document.createElement("a");
+    adminCoursesLink.className = "btn btn-secondary btn-sm";
+    adminCoursesLink.href = `${basePrefix}pages/admin-courses.html`;
+    adminCoursesLink.textContent = "Quản lý khóa học";
+    if (window.location.pathname.endsWith("/admin-courses.html")) {
+      adminCoursesLink.setAttribute("aria-current", "page");
+    }
+    navContainer.appendChild(adminCoursesLink);
+  }
+
   const userChip = document.createElement("span");
   userChip.className = "user-chip";
 

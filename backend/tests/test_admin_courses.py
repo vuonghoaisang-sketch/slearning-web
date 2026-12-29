@@ -636,3 +636,116 @@ def test_admin_archive_course_soft_deletes_and_preserves_related_data(
         assert lesson_count == 1
         assert enrollment_count == 1
         assert progress_count == 1
+
+
+def test_admin_list_courses_requires_valid_token(client: FlaskClient) -> None:
+    """Không gửi token hoặc token sai đều phải trả HTTP 401 khi gọi GET /api/admin/courses."""
+    assert client.get("/api/admin/courses").status_code == 401
+    assert (
+        client.get(
+            "/api/admin/courses",
+            headers={"Authorization": "Bearer invalid.jwt.token"},
+        ).status_code
+        == 401
+    )
+
+
+def test_user_cannot_list_admin_courses_returns_403(app: Flask, client: FlaskClient) -> None:
+    """Tài khoản USER không được phép truy cập danh sách khóa học quản trị."""
+    user = _seed_user(app, username="user_l1", email="userl1@example.com", role=UserRole.USER)
+    _seed_course(app, title="Khóa học ẩn", status=CourseStatus.DRAFT)
+
+    response = client.get("/api/admin/courses", headers=_auth_header(app, user))
+    assert response.status_code == 403
+
+
+def test_admin_list_courses_returns_all_statuses_and_empty_state(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """ADMIN xem được danh sách rỗng và thấy đủ khóa học DRAFT, PUBLISHED, ARCHIVED."""
+    admin = _seed_user(app, username="admin_l1", email="adminl1@example.com", role=UserRole.ADMIN)
+    headers = _auth_header(app, admin)
+
+    empty_res = client.get("/api/admin/courses", headers=headers)
+    assert empty_res.status_code == 200
+    assert empty_res.get_json() == {
+        "courses": [],
+        "pagination": {"page": 1, "per_page": 10, "total": 0, "pages": 0},
+    }
+
+    c_draft = _seed_course(app, title="Khóa Nháp", status=CourseStatus.DRAFT)
+    c_pub = _seed_course(app, title="Khóa Xuất Bản", status=CourseStatus.PUBLISHED)
+    c_arch = _seed_course(app, title="Khóa Lưu Trữ", status=CourseStatus.ARCHIVED)
+
+    list_res = client.get("/api/admin/courses", headers=headers)
+    assert list_res.status_code == 200
+    payload = list_res.get_json()
+    assert payload is not None
+    assert payload["pagination"] == {"page": 1, "per_page": 10, "total": 3, "pages": 1}
+
+    returned_ids = {item["id"] for item in payload["courses"]}
+    returned_statuses = {item["status"] for item in payload["courses"]}
+    assert returned_ids == {c_draft.id, c_pub.id, c_arch.id}
+    assert returned_statuses == {
+        CourseStatus.DRAFT,
+        CourseStatus.PUBLISHED,
+        CourseStatus.ARCHIVED,
+    }
+    for item in payload["courses"]:
+        assert set(item.keys()) == {
+            "id",
+            "title",
+            "description",
+            "thumbnail",
+            "price",
+            "status",
+            "created_at",
+        }
+
+
+def test_admin_list_courses_pagination_and_ordering(app: Flask, client: FlaskClient) -> None:
+    """Phân trang đúng và sắp xếp ổn định ưu tiên khóa học mới tạo trước (id giảm dần)."""
+    admin = _seed_user(app, username="admin_l2", email="adminl2@example.com", role=UserRole.ADMIN)
+    headers = _auth_header(app, admin)
+
+    created = [
+        _seed_course(app, title=f"Khóa {i}", status=CourseStatus.DRAFT)
+        for i in range(1, 4)
+    ]
+
+    page1 = client.get("/api/admin/courses?page=1&per_page=2", headers=headers)
+    assert page1.status_code == 200
+    p1 = page1.get_json()
+    assert p1 is not None
+    assert p1["pagination"] == {"page": 1, "per_page": 2, "total": 3, "pages": 2}
+    assert [c["id"] for c in p1["courses"]] == [created[2].id, created[1].id]
+
+    page2 = client.get("/api/admin/courses?page=2&per_page=2", headers=headers)
+    assert page2.status_code == 200
+    p2 = page2.get_json()
+    assert p2 is not None
+    assert p2["pagination"] == {"page": 2, "per_page": 2, "total": 3, "pages": 2}
+    assert [c["id"] for c in p2["courses"]] == [created[0].id]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "page=0",
+        "page=-1",
+        "page=abc",
+        "per_page=0",
+        "per_page=51",
+        "per_page=xyz",
+    ],
+)
+def test_admin_list_courses_invalid_pagination_returns_400(
+    app: Flask,
+    client: FlaskClient,
+    query: str,
+) -> None:
+    """Tham số phân trang không hợp lệ phải trả HTTP 400."""
+    admin = _seed_user(app, username="admin_l3", email="adminl3@example.com", role=UserRole.ADMIN)
+    response = client.get(f"/api/admin/courses?{query}", headers=_auth_header(app, admin))
+    assert response.status_code == 400

@@ -1,6 +1,7 @@
 """API quản trị khóa học dành riêng cho tài khoản ADMIN.
 
 Các endpoint hiện có:
+- `GET /api/admin/courses`: danh sách tất cả khóa học (`DRAFT`, `PUBLISHED`, `ARCHIVED`).
 - `POST /api/admin/courses`: tạo khóa học mới với trạng thái mặc định `DRAFT`.
 - `PUT /api/admin/courses/<int:course_id>`: cập nhật từng phần thông tin khóa học.
 - `DELETE /api/admin/courses/<int:course_id>`: ẩn khóa học (`ARCHIVED`), không xóa dữ liệu.
@@ -14,14 +15,21 @@ Nguyên tắc phân quyền và bảo mật dữ liệu:
 
 from __future__ import annotations
 
+import math
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, Response, current_app, jsonify, request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.course import Course, CourseStatus
-from app.routes.courses import _serialize_course
+from app.routes.courses import (
+    _DEFAULT_PAGE,
+    _DEFAULT_PER_PAGE,
+    _MAX_PER_PAGE,
+    _parse_positive_int,
+    _serialize_course,
+)
 from app.utils.auth import admin_required
 
 admin_courses_bp = Blueprint("admin_courses", __name__, url_prefix="/api/admin/courses")
@@ -84,6 +92,61 @@ def _parse_price(raw_price: object, *, allow_default: bool = True) -> Decimal | 
     if not price.is_finite() or price < 0 or price > _MAX_PRICE:
         return None
     return price.quantize(Decimal("0.01"))
+
+
+@admin_courses_bp.get("")
+@admin_required
+def list_admin_courses() -> tuple[Response, int]:
+    """Lấy danh sách tất cả khóa học (`DRAFT`, `PUBLISHED`, `ARCHIVED`) cho `ADMIN`.
+
+    Bảng `courses` hiện chưa có cột `updated_at`, vì vậy sắp xếp ổn định theo
+    `created_at` giảm dần rồi `id` giảm dần để ưu tiên các khóa học mới nhất.
+    """
+    page = _parse_positive_int(request.args.get("page"), _DEFAULT_PAGE)
+    if page is None:
+        return jsonify({"error": "Tham số page phải là số nguyên lớn hơn hoặc bằng 1."}), 400
+
+    per_page = _parse_positive_int(request.args.get("per_page"), _DEFAULT_PER_PAGE)
+    if per_page is None or per_page > _MAX_PER_PAGE:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        f"Tham số per_page phải là số nguyên từ 1 đến {_MAX_PER_PAGE}."
+                    )
+                }
+            ),
+            400,
+        )
+
+    session = _get_session()
+    try:
+        total = int(session.scalar(select(func.count(Course.id))) or 0)
+        pages = math.ceil(total / per_page) if total > 0 else 0
+
+        rows = session.scalars(
+            select(Course)
+            .order_by(Course.created_at.desc(), Course.id.desc())
+            .offset((page - 1) * per_page)
+            .limit(per_page)
+        ).all()
+
+        return (
+            jsonify(
+                {
+                    "courses": [_serialize_admin_course(course) for course in rows],
+                    "pagination": {
+                        "page": page,
+                        "per_page": per_page,
+                        "total": total,
+                        "pages": pages,
+                    },
+                }
+            ),
+            200,
+        )
+    finally:
+        session.close()
 
 
 @admin_courses_bp.post("")
