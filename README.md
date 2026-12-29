@@ -6,7 +6,7 @@ Cả Website và ứng dụng Android (Flutter) đều kết nối tới **một
 
 ## Trạng thái hiện tại
 
-**Đã hoàn thành (Backend REST API & nền tảng):**
+**Đã hoàn thành (Backend REST API, Frontend Web & nền tảng):**
 - Cấu trúc dự án, Application Factory Flask, cấu hình theo môi trường (`development`, `testing`, `production`), Docker Compose cho PostgreSQL 16 và `Dockerfile` (non-root).
 - Lược đồ 5 bảng MVP (`users`, `courses`, `lessons`, `enrollments`, `lesson_progress`) quản lý duy nhất qua Alembic (`0001_initial_schema`, `0002_add_username_to_users`).
 - Kiểm tra tình trạng hệ thống: `GET /api/health`.
@@ -21,14 +21,27 @@ Cả Website và ứng dụng Android (Flutter) đều kết nối tới **một
 - Đăng ký khóa học (giả lập, không thanh toán thật):
   - Đăng ký khóa học cho `USER`: `POST /api/courses/<id>/enroll`.
   - Khóa học của tôi: `GET /api/my-courses`.
-- Trang Frontend công khai (HTML5/CSS3/Vanilla JS):
+- Học bài và tiến độ học tập (`USER` đã đăng ký khóa học):
+  - Xem nội dung bài học kèm trạng thái hoàn thành (`is_completed`, `completed_at`): `GET /api/lessons/<id>`.
+  - Đánh dấu hoàn thành bài học (idempotent): `POST /api/lessons/<id>/complete`.
+- Quản trị khóa học (`ADMIN`):
+  - Danh sách tất cả khóa học (`DRAFT`, `PUBLISHED`, `ARCHIVED`, phân trang): `GET /api/admin/courses`.
+  - Tạo khóa học mới (mặc định `DRAFT`): `POST /api/admin/courses`.
+  - Cập nhật từng phần thông tin/trạng thái khóa học: `PUT /api/admin/courses/<id>`.
+  - Lưu trữ mềm khóa học (`ARCHIVED`, giữ nguyên dữ liệu liên quan): `DELETE /api/admin/courses/<id>`.
+- Giao diện Website (HTML5/CSS3/Vanilla JS):
   - Danh sách khóa học (`frontend/index.html`): tìm kiếm theo tên, phân trang, trạng thái loading/rỗng/lỗi.
-  - Chi tiết khóa học (`frontend/pages/course-detail.html?id=<id>`): hiển thị thông tin khóa học và metadata bài học theo thứ tự.
-- Bộ kiểm thử tự động `pytest` (125 test), cấu hình `Ruff`, `mypy` và workflow GitHub Actions (`.github/workflows/ci.yml`).
+  - Chi tiết khóa học (`frontend/pages/course-detail.html?id=<id>`): hiển thị metadata bài học, đăng ký khóa học và mở bài học khi `USER` đã đăng ký.
+  - Đăng ký & đăng nhập (`frontend/pages/register.html`, `frontend/pages/login.html`): duy trì phiên bằng JWT, phân biệt `USER`/`ADMIN` trên header.
+  - Khóa học của tôi (`frontend/pages/my-courses.html`).
+  - Trang học bài (`frontend/pages/lesson.html?id=<id>`): hiển thị nội dung, video an toàn, đánh dấu hoàn thành, chống stale request khi đăng xuất/đổi tài khoản.
+  - Trang quản lý khóa học cho `ADMIN` (`frontend/pages/admin-courses.html`).
+- Bộ kiểm thử tự động `pytest` (137 test, coverage 96%), cấu hình `Ruff`, `mypy` và workflow GitHub Actions (`.github/workflows/ci.yml`).
 
 **Chưa triển khai:**
-- Các trang giao diện Website cho đăng ký, đăng nhập, khóa học của tôi, xem nội dung bài học, đánh dấu hoàn thành và trang quản trị `ADMIN`.
-- Cơ chế thu hồi JWT phía server (JWT blacklist) khi đăng xuất; hiện phía client chỉ cần xóa token đã lưu.
+- Quản lý bài học (`lessons` CRUD) trên giao diện và API `ADMIN`.
+- Cơ chế thu hồi JWT phía server (JWT blacklist) khi đăng xuất; hiện phía client chỉ xóa token đã lưu.
+- Tích hợp ứng dụng di động `slearning-android` (repository riêng).
 
 ## Công nghệ sử dụng
 
@@ -47,13 +60,22 @@ slearning-web/
 │   ├── assets/
 │   │   ├── css/styles.css
 │   │   ├── js/
-│   │   │   ├── main.js
+│   │   │   ├── admin-courses.js
+│   │   │   ├── auth.js
+│   │   │   ├── course-detail.js
 │   │   │   ├── courses.js
-│   │   │   └── course-detail.js
+│   │   │   ├── lesson.js
+│   │   │   ├── main.js
+│   │   │   └── my-courses.js
 │   │   └── images/.gitkeep
 │   ├── pages/
 │   │   ├── .gitkeep
-│   │   └── course-detail.html
+│   │   ├── admin-courses.html
+│   │   ├── course-detail.html
+│   │   ├── lesson.html
+│   │   ├── login.html
+│   │   ├── my-courses.html
+│   │   └── register.html
 │   └── index.html
 ├── backend/
 │   ├── app/
@@ -69,10 +91,12 @@ slearning-web/
 │   │   │   └── user.py
 │   │   ├── routes/
 │   │   │   ├── __init__.py
+│   │   │   ├── admin_courses.py
 │   │   │   ├── auth.py
 │   │   │   ├── courses.py
 │   │   │   ├── enrollments.py
-│   │   │   └── health.py
+│   │   │   ├── health.py
+│   │   │   └── lessons.py
 │   │   ├── services/
 │   │   │   └── __init__.py
 │   │   └── utils/
@@ -88,11 +112,13 @@ slearning-web/
 │   ├── tests/
 │   │   ├── __init__.py
 │   │   ├── conftest.py
+│   │   ├── test_admin_courses.py
 │   │   ├── test_auth.py
 │   │   ├── test_auth_middleware.py
 │   │   ├── test_courses.py
 │   │   ├── test_enrollments.py
-│   │   └── test_health.py
+│   │   ├── test_health.py
+│   │   └── test_lessons.py
 │   ├── pyproject.toml
 │   ├── requirements.txt
 │   └── run.py
@@ -220,6 +246,15 @@ Mặc định Frontend gọi `http://127.0.0.1:5000`. Nếu Backend chạy ở �
 2. Xác nhận API danh sách khóa học trả `200`: `Invoke-RestMethod http://127.0.0.1:5000/api/courses`.
 3. Mở `http://localhost:5500` và kiểm tra DevTools → Network không bị lỗi CORS hay `Failed to fetch`.
 
+### Chuẩn bị tài khoản USER và ADMIN để kiểm thử
+
+- **Tài khoản `USER`:** mở `http://localhost:5500/pages/register.html` (hoặc gọi `POST /api/auth/register`). Mọi tài khoản đăng ký công khai luôn mặc định có `role = USER`.
+- **Tài khoản `ADMIN`:** hệ thống **không** cho đăng ký `ADMIN` qua API công khai và **không** tạo sẵn mật khẩu mặc định. Để kiểm thử cục bộ, hãy đăng ký một tài khoản bình thường trước rồi nâng quyền trực tiếp trong PostgreSQL (hoặc chèn trực tiếp bằng `bcrypt` hash):
+
+```powershell
+docker exec -it slearning-postgres psql -U slearning_user -d slearning_db -c "UPDATE users SET role = 'ADMIN' WHERE email = 'your-admin@example.com';"
+```
+
 ## 6. Kiểm thử và kiểm tra chất lượng mã
 
 Trong thư mục `backend` (đã kích hoạt môi trường ảo `.venv`):
@@ -229,6 +264,18 @@ pytest
 pytest --cov=app --cov-report=term-missing
 ruff check .
 mypy app
+```
+
+Kiểm tra cú pháp JavaScript từ thư mục gốc dự án (yêu cầu Node.js):
+
+```powershell
+node --check frontend\assets\js\main.js
+node --check frontend\assets\js\courses.js
+node --check frontend\assets\js\course-detail.js
+node --check frontend\assets\js\auth.js
+node --check frontend\assets\js\my-courses.js
+node --check frontend\assets\js\lesson.js
+node --check frontend\assets\js\admin-courses.js
 ```
 
 ## Tài liệu liên quan
