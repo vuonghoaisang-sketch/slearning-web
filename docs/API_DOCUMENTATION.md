@@ -253,7 +253,9 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
     "title": "Bài học đầu tiên",
     "content": "Nội dung bài học...",
     "video_url": "https://example.com/video",
-    "position": 1
+    "position": 1,
+    "is_completed": false,
+    "completed_at": null
   }
 }
 ```

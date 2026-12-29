@@ -161,8 +161,66 @@ def test_get_lesson_enrolled_user_returns_full_content(app: Flask, client: Flask
             "content": "Hướng dẫn truy vấn SELECT cơ bản",
             "video_url": "https://example.com/sql-select",
             "position": 1,
+            "is_completed": False,
+            "completed_at": None,
         }
     }
+
+
+def test_get_lesson_returns_completed_progress_for_current_user(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Sau khi USER A hoàn thành, chỉ USER A thấy is_completed=True kèm completed_at."""
+    user_a = _seed_user(app, username="prog_a", email="proga@example.com")
+    user_b = _seed_user(app, username="prog_b", email="progb@example.com")
+    course, lesson = _seed_course_with_lesson(app, course_title="SQL nâng cao")
+    _enroll_user(app, user_id=user_a.id, course_id=course.id)
+    _enroll_user(app, user_id=user_b.id, course_id=course.id)
+
+    headers_a = _auth_header(app, user_a)
+    headers_b = _auth_header(app, user_b)
+    assert client.post(f"/api/lessons/{lesson.id}/complete", headers=headers_a).status_code == 200
+
+    res_a = client.get(f"/api/lessons/{lesson.id}", headers=headers_a)
+    assert res_a.status_code == 200
+    lesson_a = res_a.get_json()["lesson"]
+    assert lesson_a["is_completed"] is True
+    assert isinstance(lesson_a["completed_at"], str) and lesson_a["completed_at"] != ""
+
+    res_b = client.get(f"/api/lessons/{lesson.id}", headers=headers_b)
+    assert res_b.status_code == 200
+    lesson_b = res_b.get_json()["lesson"]
+    assert lesson_b["is_completed"] is False
+    assert lesson_b["completed_at"] is None
+
+
+def test_get_lesson_with_incomplete_progress_record_returns_false(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Bản ghi LessonProgress có is_completed=False vẫn phải trả is_completed=False."""
+    user = _seed_user(app, username="prog_inc", email="proginc@example.com")
+    course, lesson = _seed_course_with_lesson(app, course_title="Python cơ bản")
+    _enroll_user(app, user_id=user.id, course_id=course.id)
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        session.add(
+            LessonProgress(
+                user_id=user.id,
+                lesson_id=lesson.id,
+                is_completed=False,
+                completed_at=None,
+            )
+        )
+        session.commit()
+
+    response = client.get(f"/api/lessons/{lesson.id}", headers=_auth_header(app, user))
+    assert response.status_code == 200
+    lesson_data = response.get_json()["lesson"]
+    assert lesson_data["is_completed"] is False
+    assert lesson_data["completed_at"] is None
 
 
 def test_get_lesson_admin_returns_403(app: Flask, client: FlaskClient) -> None:
