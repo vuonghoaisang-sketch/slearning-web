@@ -16,8 +16,49 @@ const completeLessonBtn = document.getElementById("complete-lesson-btn");
 const completeMessage = document.getElementById("complete-message");
 
 let currentLessonId = null;
+let currentAuthUser = null;
+let authVersion = 0;
+let lessonRequestSeq = 0;
+let activeLessonController = null;
+let activeCompleteController = null;
 let isLessonCompleted = false;
 let isCompleting = false;
+
+function invalidatePendingRequests() {
+  lessonRequestSeq += 1;
+  if (activeLessonController) {
+    activeLessonController.abort();
+    activeLessonController = null;
+  }
+  if (activeCompleteController) {
+    activeCompleteController.abort();
+    activeCompleteController = null;
+  }
+}
+
+function isSameAuthContext(requestAuthVersion, requestToken, requestUserId) {
+  if (requestAuthVersion !== authVersion) {
+    return false;
+  }
+  if (getStoredToken() !== requestToken) {
+    return false;
+  }
+  if (
+    !currentAuthUser ||
+    currentAuthUser.id !== requestUserId ||
+    currentAuthUser.role !== "USER"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isCurrentLessonRequest(requestId, requestAuthVersion, requestToken, requestUserId) {
+  return (
+    requestId === lessonRequestSeq &&
+    isSameAuthContext(requestAuthVersion, requestToken, requestUserId)
+  );
+}
 
 function getLessonIdFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -63,6 +104,8 @@ function getYouTubeVideoId(url) {
 
 function clearLessonCardContent() {
   lessonContentCard.hidden = true;
+  document.title = "Học bài - Slearning";
+  lessonPosition.textContent = "";
   lessonTitle.textContent = "";
   lessonBody.textContent = "";
   lessonVideoSection.hidden = true;
@@ -198,12 +241,21 @@ function renderCompletionState(completed, completedAt) {
 }
 
 async function handleCompleteLesson() {
-  if (isCompleting || isLessonCompleted || currentLessonId === null) {
+  if (
+    isCompleting ||
+    isLessonCompleted ||
+    currentLessonId === null ||
+    !currentAuthUser ||
+    currentAuthUser.role !== "USER"
+  ) {
     return;
   }
 
   const token = getStoredToken();
   if (!token) {
+    currentAuthUser = null;
+    authVersion += 1;
+    invalidatePendingRequests();
     clearAuth();
     renderAuthNav(null);
     showLessonState("Vui lòng đăng nhập bằng tài khoản học viên để học bài.", {
@@ -212,23 +264,48 @@ async function handleCompleteLesson() {
     return;
   }
 
+  const requestAuthVersion = authVersion;
+  const requestToken = token;
+  const requestUserId = currentAuthUser.id;
+  const requestLessonId = currentLessonId;
+  const controller = new AbortController();
+  activeCompleteController = controller;
+
   isCompleting = true;
   completeLessonBtn.disabled = true;
   completeLessonBtn.textContent = "Đang lưu tiến độ...";
   hideCompleteMessage();
 
   try {
-    const response = await fetch(`${API_BASE_URL}/api/lessons/${currentLessonId}/complete`, {
+    const response = await fetch(`${API_BASE_URL}/api/lessons/${requestLessonId}/complete`, {
       method: "POST",
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${requestToken}`,
       },
+      signal: controller.signal,
     });
+
+    if (
+      currentLessonId !== requestLessonId ||
+      !isSameAuthContext(requestAuthVersion, requestToken, requestUserId)
+    ) {
+      return;
+    }
 
     const data = await response.json().catch(() => ({}));
 
+    if (
+      currentLessonId !== requestLessonId ||
+      !isSameAuthContext(requestAuthVersion, requestToken, requestUserId)
+    ) {
+      return;
+    }
+
     if (response.status === 401) {
+      currentAuthUser = null;
+      authVersion += 1;
+      invalidatePendingRequests();
       clearAuth();
       renderAuthNav(null);
       showLessonState("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", {
@@ -258,21 +335,40 @@ async function handleCompleteLesson() {
     renderCompletionState(true, null);
     showCompleteMessage(data.message || "Bài học đã được đánh dấu hoàn thành.", "success");
   } catch (error) {
+    if (error && error.name === "AbortError") {
+      return;
+    }
+    if (
+      currentLessonId !== requestLessonId ||
+      !isSameAuthContext(requestAuthVersion, requestToken, requestUserId)
+    ) {
+      return;
+    }
     showCompleteMessage(
       "Không thể kết nối tới Backend để lưu tiến độ học tập. Vui lòng thử lại.",
       "error"
     );
     console.error("Lỗi khi gọi POST /api/lessons/<id>/complete:", error);
   } finally {
-    isCompleting = false;
-    if (!isLessonCompleted && !lessonContentCard.hidden) {
-      completeLessonBtn.disabled = false;
-      completeLessonBtn.textContent = "Đánh dấu đã hoàn thành";
+    if (activeCompleteController === controller) {
+      activeCompleteController = null;
+    }
+    if (
+      currentLessonId === requestLessonId &&
+      isSameAuthContext(requestAuthVersion, requestToken, requestUserId)
+    ) {
+      isCompleting = false;
+      if (!isLessonCompleted && !lessonContentCard.hidden) {
+        completeLessonBtn.disabled = false;
+        completeLessonBtn.textContent = "Đánh dấu đã hoàn thành";
+      }
     }
   }
 }
 
 async function loadLesson() {
+  invalidatePendingRequests();
+
   const lessonId = getLessonIdFromUrl();
   currentLessonId = lessonId;
 
@@ -291,12 +387,20 @@ async function loadLesson() {
   }
 
   const token = getStoredToken();
-  if (!token) {
+  if (!token || !currentAuthUser || currentAuthUser.role !== "USER") {
     showLessonState("Vui lòng đăng nhập bằng tài khoản học viên để học bài.", {
       actionLink: { href: "./login.html", label: "Đăng nhập" },
     });
     return;
   }
+
+  // Lưu lại mã request và thông tin tài khoản tại thời điểm gửi để bỏ qua response cũ.
+  const requestId = lessonRequestSeq;
+  const requestAuthVersion = authVersion;
+  const requestToken = token;
+  const requestUserId = currentAuthUser.id;
+  const controller = new AbortController();
+  activeLessonController = controller;
 
   showLessonState("Đang tải nội dung bài học...");
 
@@ -305,13 +409,25 @@ async function loadLesson() {
       method: "GET",
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${requestToken}`,
       },
+      signal: controller.signal,
     });
+
+    if (!isCurrentLessonRequest(requestId, requestAuthVersion, requestToken, requestUserId)) {
+      return;
+    }
 
     const data = await response.json().catch(() => ({}));
 
+    if (!isCurrentLessonRequest(requestId, requestAuthVersion, requestToken, requestUserId)) {
+      return;
+    }
+
     if (response.status === 401) {
+      currentAuthUser = null;
+      authVersion += 1;
+      invalidatePendingRequests();
       clearAuth();
       renderAuthNav(null);
       showLessonState("Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.", {
@@ -370,16 +486,34 @@ async function loadLesson() {
     lessonStateBox.hidden = true;
     lessonContentCard.hidden = false;
   } catch (error) {
+    if (error && error.name === "AbortError") {
+      return;
+    }
+    if (!isCurrentLessonRequest(requestId, requestAuthVersion, requestToken, requestUserId)) {
+      return;
+    }
     showLessonState(
       "Không thể tải nội dung bài học. Vui lòng kiểm tra kết nối tới Backend và thử lại.",
       { isError: true, showRetry: true }
     );
     console.error("Lỗi khi gọi GET /api/lessons/<id>:", error);
+  } finally {
+    if (activeLessonController === controller) {
+      activeLessonController = null;
+    }
   }
 }
 
 function handleAuthStateForLesson(authState) {
+  authVersion += 1;
+  invalidatePendingRequests();
+  isCompleting = false;
+  isLessonCompleted = false;
+  currentLessonId = null;
+
   const user = authState ? authState.user : null;
+  currentAuthUser = user;
+
   if (!user) {
     showLessonState("Vui lòng đăng nhập bằng tài khoản học viên để học bài.", {
       actionLink: { href: "./login.html", label: "Đăng nhập" },
