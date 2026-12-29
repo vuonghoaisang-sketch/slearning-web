@@ -286,6 +286,39 @@ Tất cả endpoint API đều dùng tiền tố `/api` và trả về JSON vớ
 
 **Lỗi thường gặp:** `401` (thiếu/sai token), `403` (chưa đăng ký khóa học hoặc tài khoản `ADMIN`), `404` (bài học không tồn tại).
 
+### Danh sách khóa học (ADMIN)
+
+- **Method & Path:** `GET /api/admin/courses`
+- **Xác thực:** Bắt buộc JWT hợp lệ (`Authorization: Bearer <access_token>`) với quyền `ADMIN`.
+- **Mục đích:** Trả về toàn bộ khóa học (`DRAFT`, `PUBLISHED`, `ARCHIVED`) có phân trang. Do bảng `courses` chưa có cột `updated_at`, danh sách được sắp xếp ổn định theo `created_at` giảm dần rồi `id` giảm dần.
+- **Query parameters:** `page` (mặc định `1`, >= `1`), `per_page` (mặc định `10`, từ `1` đến `50`).
+
+**Phản hồi thành công (`200 OK`):**
+
+```json
+{
+  "courses": [
+    {
+      "id": 1,
+      "title": "Lập trình Python cơ bản",
+      "description": "Khóa học dành cho người mới bắt đầu.",
+      "thumbnail": "https://example.com/python.jpg",
+      "price": 0.0,
+      "status": "DRAFT",
+      "created_at": "2026-12-28T09:10:00+00:00"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "per_page": 10,
+    "total": 1,
+    "pages": 1
+  }
+}
+```
+
+**Lỗi thường gặp:** `400` (`page` hoặc `per_page` không hợp lệ), `401` (thiếu/sai token), `403` (tài khoản `USER`).
+
 ### Tạo khóa học (ADMIN)
 
 - **Method & Path:** `POST /api/admin/courses`

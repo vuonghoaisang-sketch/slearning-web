@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quản lý khóa học - Slearning</title>
+    <link rel="stylesheet" href="../assets/css/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="../index.html">Slearning</a>
+        <div class="header-right">
+          <nav class="main-nav" aria-label="Điều hướng chính">
+            <a href="../index.html">Khóa học</a>
+          </nav>
+          <div id="auth-nav" class="auth-nav" data-base-prefix="../"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container page-content">
+      <section class="intro">
+        <h1>Quản lý khóa học</h1>
+        <p class="intro-text">
+          Khu vực dành cho quản trị viên để xem, tạo mới, chỉnh sửa và lưu trữ khóa học.
+        </p>
+      </section>
+
+      <section id="admin-access-state" class="state-box" aria-live="polite">
+        <p id="admin-access-message">Đang kiểm tra trạng thái đăng nhập...</p>
+        <div id="admin-access-actions" class="state-actions"></div>
+      </section>
+
+      <div id="admin-workspace" hidden>
+        <div
+          id="admin-message"
+          class="state-box auth-message"
+          role="alert"
+          aria-live="polite"
+          hidden
+        ></div>
+
+        <section id="course-form-section" class="admin-form-card" aria-labelledby="course-form-title">
+          <div class="admin-form-header">
+            <div>
+              <h2 id="course-form-title">Tạo khóa học mới</h2>
+              <p id="course-form-note" class="muted">
+                Khóa học mới luôn được tạo ở trạng thái Nháp (DRAFT).
+              </p>
+            </div>
+          </div>
+
+          <form id="admin-course-form" class="auth-form" novalidate>
+            <div class="admin-form-grid">
+              <div class="form-group admin-form-group-full">
+                <label for="course-title-input">Tên khóa học *</label>
+                <input
+                  id="course-title-input"
+                  name="title"
+                  type="text"
+                  maxlength="200"
+                  placeholder="Ví dụ: Lập trình Python cơ bản"
+                  required
+                />
+              </div>
+
+              <div class="form-group admin-form-group-full">
+                <label for="course-description-input">Mô tả</label>
+                <textarea
+                  id="course-description-input"
+                  name="description"
+                  rows="3"
+                  placeholder="Mô tả ngắn về nội dung khóa học..."
+                ></textarea>
+              </div>
+
+              <div class="form-group">
+                <label for="course-thumbnail-input">Ảnh thumbnail (URL)</label>
+                <input
+                  id="course-thumbnail-input"
+                  name="thumbnail"
+                  type="url"
+                  maxlength="500"
+                  placeholder="https://example.com/thumbnail.jpg"
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="course-price-input">Giá (VNĐ)</label>
+                <input
+                  id="course-price-input"
+                  name="price"
+                  type="number"
+                  min="0"
+                  max="9999999999.99"
+                  step="0.01"
+                  value="0"
+                />
+              </div>
+
+              <div id="status-field-group" class="form-group" hidden>
+                <label for="course-status-select">Trạng thái</label>
+                <select id="course-status-select" name="status">
+                  <option value="DRAFT">Nháp (DRAFT)</option>
+                  <option value="PUBLISHED">Đã xuất bản (PUBLISHED)</option>
+                  <option value="ARCHIVED">Đã lưu trữ (ARCHIVED)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="admin-form-actions">
+              <button id="course-submit-btn" type="submit" class="btn btn-primary">
+                Tạo khóa học
+              </button>
+              <button id="course-cancel-btn" type="button" class="btn btn-secondary" hidden>
+                Hủy chỉnh sửa
+              </button>
+              <button id="course-reset-btn" type="button" class="btn btn-secondary">
+                Xóa trắng
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section class="admin-list-section" aria-labelledby="admin-list-heading">
+          <div class="admin-toolbar">
+            <div>
+              <h2 id="admin-list-heading">Danh sách khóa học</h2>
+              <p id="admin-courses-summary" class="muted"></p>
+            </div>
+            <button id="admin-reload-btn" type="button" class="btn btn-secondary btn-sm">
+              Tải lại
+            </button>
+          </div>
+
+          <section id="admin-list-state" class="state-box" aria-live="polite" hidden>
+            <p id="admin-list-state-message"></p>
+            <button id="admin-retry-btn" type="button" class="btn btn-secondary btn-sm" hidden>
+              Thử lại
+            </button>
+          </section>
+
+          <div id="admin-table-wrap" class="admin-table-wrap" hidden>
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Khóa học</th>
+                  <th>Giá</th>
+                  <th>Trạng thái</th>
+                  <th>Ngày tạo</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="admin-courses-tbody"></tbody>
+            </table>
+          </div>
+
+          <nav
+            id="admin-pagination"
+            class="pagination"
+            aria-label="Phân trang danh sách khóa học quản trị"
+            hidden
+          >
+            <button id="admin-prev-btn" type="button" class="btn btn-secondary">
+              &larr; Trang trước
+            </button>
+            <span id="admin-page-info" class="page-info"></span>
+            <button id="admin-next-btn" type="button" class="btn btn-secondary">
+              Trang sau &rarr;
+            </button>
+          </nav>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p>Slearning Web &mdash; Nền tảng học trực tuyến.</p>
+      </div>
+    </footer>
+
+    <script src="../assets/js/main.js"></script>
+    <script src="../assets/js/admin-courses.js"></script>
+  </body>
+</html>
