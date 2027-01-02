@@ -26,7 +26,9 @@ if ROOT_ENV_PATH.exists():
 from app.config import get_config_class  # noqa: E402
 from app.extensions import init_db  # noqa: E402
 from app.routes.admin_courses import admin_courses_bp  # noqa: E402
+from app.routes.admin_lessons import admin_lessons_bp  # noqa: E402
 from app.routes.auth import auth_bp  # noqa: E402
+from app.routes.cart import cart_bp  # noqa: E402
 from app.routes.courses import courses_bp  # noqa: E402
 from app.routes.enrollments import enrollments_bp  # noqa: E402
 from app.routes.health import health_bp  # noqa: E402
@@ -53,7 +55,9 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(courses_bp)
+    app.register_blueprint(cart_bp)
     app.register_blueprint(admin_courses_bp)
+    app.register_blueprint(admin_lessons_bp)
     app.register_blueprint(enrollments_bp)
     app.register_blueprint(lessons_bp)
 

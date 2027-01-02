@@ -38,7 +38,7 @@ def _create_db_engine(database_url: str, *, echo: bool = False) -> Engine:
         echo=echo,
         # Tự kiểm tra kết nối còn sống trước khi lấy từ pool (tránh lỗi sau khi DB khởi động lại).
         pool_pre_ping=True,
-        connect_args={"connect_timeout": 3},
+        connect_args={"connect_timeout": 10},
     )
 
 

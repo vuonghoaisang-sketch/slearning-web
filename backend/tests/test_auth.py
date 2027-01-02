@@ -214,3 +214,181 @@ def test_login_missing_fields_returns_400(client: FlaskClient, body: dict[str, s
     """Thiếu email hoặc password khi đăng nhập phải trả HTTP 400."""
     response = client.post("/api/auth/login", json=body)
     assert response.status_code == 400
+
+
+def test_register_with_full_name_auto_generates_unique_username(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Flutter chỉ gửi full_name/email/password: lưu đúng full_name và tự sinh username duy nhất."""
+    res1 = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Nguyễn Minh Anh",
+            "email": "minhanh@gmail.com",
+            "password": "password123",
+        },
+    )
+    res2 = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Trần Minh Anh",
+            "email": "minhanh@yahoo.com",
+            "password": "password123",
+        },
+    )
+
+    assert res1.status_code == 201
+    assert res2.status_code == 201
+
+    user1 = res1.get_json()["user"]
+    user2 = res2.get_json()["user"]
+    assert user1["full_name"] == "Nguyễn Minh Anh"
+    assert user2["full_name"] == "Trần Minh Anh"
+    assert user1["username"] != user2["username"]
+    assert user1["role"] == UserRole.USER
+    assert user2["role"] == UserRole.USER
+
+
+def test_me_endpoint_returns_full_name_and_requires_jwt(client: FlaskClient) -> None:
+    """GET /api/auth/me yêu cầu JWT và trả về full_name cùng role."""
+    assert client.get("/api/auth/me").status_code == 401
+
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Lê Thu Hà",
+            "email": "thuha@example.com",
+            "password": "password123",
+        },
+    )
+    assert reg.status_code == 201
+
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": "thuha@example.com", "password": "password123"},
+    )
+    assert login_res.status_code == 200
+    token = login_res.get_json()["access_token"]
+
+    me_res = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me_res.status_code == 200
+    me_user = me_res.get_json()["user"]
+    assert me_user["full_name"] == "Lê Thu Hà"
+    assert me_user["email"] == "thuha@example.com"
+    assert me_user["role"] == UserRole.USER
+    assert "password_hash" not in me_user
+
+
+def test_change_password_success_and_relogin(client: FlaskClient) -> None:
+    """Đổi mật khẩu đúng cập nhật hash; đăng nhập bằng mật khẩu mới OK, mật khẩu cũ bị 401."""
+    _register_sample_user(
+        client,
+        username="doimatkhau01",
+        email="dmk01@example.com",
+        password="OldPassword123",
+    )
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": "dmk01@example.com", "password": "OldPassword123"},
+    )
+    token = login_res.get_json()["access_token"]
+
+    change_res = client.put(
+        "/api/auth/change-password",
+        json={"current_password": "OldPassword123", "new_password": "NewPassword456"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert change_res.status_code == 200
+    body = change_res.get_json()
+    assert body["message"] == "Đổi mật khẩu thành công."
+    assert "password" not in body
+    assert "password_hash" not in body
+
+    old_login = client.post(
+        "/api/auth/login",
+        json={"email": "dmk01@example.com", "password": "OldPassword123"},
+    )
+    assert old_login.status_code == 401
+
+    new_login = client.post(
+        "/api/auth/login",
+        json={"email": "dmk01@example.com", "password": "NewPassword456"},
+    )
+    assert new_login.status_code == 200
+
+
+def test_change_password_validation_and_wrong_current(client: FlaskClient) -> None:
+    """Từ chối đổi mật khẩu khi thiếu JWT, sai mật khẩu hiện tại, hoặc mật khẩu mới < 8 ký tự."""
+    assert (
+        client.put(
+            "/api/auth/change-password",
+            json={"current_password": "OldPassword123", "new_password": "NewPassword456"},
+        ).status_code
+        == 401
+    )
+
+    _register_sample_user(
+        client,
+        username="doimatkhau02",
+        email="dmk02@example.com",
+        password="OldPassword123",
+    )
+    token = client.post(
+        "/api/auth/login",
+        json={"email": "dmk02@example.com", "password": "OldPassword123"},
+    ).get_json()["access_token"]
+
+    wrong_current = client.put(
+        "/api/auth/change-password",
+        json={"current_password": "SaiMatKhau123", "new_password": "NewPassword456"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert wrong_current.status_code == 400
+    assert "không chính xác" in wrong_current.get_json()["error"]
+
+    short_new = client.put(
+        "/api/auth/change-password",
+        json={"current_password": "OldPassword123", "new_password": "short"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert short_new.status_code == 400
+
+
+def test_login_returns_correct_role_for_admin_and_user(app: Flask, client: FlaskClient) -> None:
+    """Đăng nhập phân biệt đúng role USER và ADMIN từ database."""
+    _register_sample_user(
+        client,
+        username="normaluser",
+        email="normaluser@example.com",
+        password="UserPass123",
+    )
+
+    pw_hash = bcrypt.hashpw(b"AdminPass123", bcrypt.gensalt()).decode("utf-8")
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        session.add(
+            User(
+                username="rootadmin",
+                full_name="Quản trị viên",
+                email="rootadmin@example.com",
+                password_hash=pw_hash,
+                role=UserRole.ADMIN,
+            )
+        )
+        session.commit()
+
+    user_login = client.post(
+        "/api/auth/login",
+        json={"email": "normaluser@example.com", "password": "UserPass123"},
+    )
+    admin_login = client.post(
+        "/api/auth/login",
+        json={"email": "rootadmin@example.com", "password": "AdminPass123"},
+    )
+
+    assert user_login.status_code == 200
+    assert user_login.get_json()["user"]["role"] == UserRole.USER
+    assert admin_login.status_code == 200
+    assert admin_login.get_json()["user"]["role"] == UserRole.ADMIN
+    assert admin_login.get_json()["user"]["full_name"] == "Quản trị viên"

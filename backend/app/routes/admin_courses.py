@@ -27,6 +27,7 @@ from app.routes.courses import (
     _DEFAULT_PAGE,
     _DEFAULT_PER_PAGE,
     _MAX_PER_PAGE,
+    _get_lesson_counts,
     _parse_positive_int,
     _serialize_course,
 )
@@ -36,6 +37,7 @@ admin_courses_bp = Blueprint("admin_courses", __name__, url_prefix="/api/admin/c
 
 _TITLE_MAX_LENGTH = 200
 _THUMBNAIL_MAX_LENGTH = 500
+_TOPIC_MAX_LENGTH = 50
 _MAX_PRICE = Decimal("9999999999.99")
 
 
@@ -45,13 +47,25 @@ def _get_session() -> Session:
     return session_factory()
 
 
-def _serialize_admin_course(course: Course) -> dict[str, object]:
+def _serialize_admin_course(course: Course, *, lesson_count: int = 0) -> dict[str, object]:
     """Chuyển Course thành JSON cho API quản trị (có kèm status và created_at)."""
     return {
-        **_serialize_course(course),
+        **_serialize_course(course, lesson_count=lesson_count),
         "status": course.status,
         "created_at": course.created_at.isoformat(),
     }
+
+
+def _parse_topic(raw_topic: object) -> tuple[str | None, str | None]:
+    """Kiểm tra chủ đề khóa học (chuỗi <= 50 ký tự hoặc null)."""
+    if raw_topic is None:
+        return None, None
+    if not isinstance(raw_topic, str):
+        return None, "Chủ đề khóa học (topic) phải là chuỗi hoặc null."
+    cleaned = raw_topic.strip()
+    if len(cleaned) > _TOPIC_MAX_LENGTH:
+        return None, f"Chủ đề khóa học không được vượt quá {_TOPIC_MAX_LENGTH} ký tự."
+    return (cleaned or None), None
 
 
 def _parse_title(raw_title: object) -> tuple[str | None, str | None]:
@@ -131,10 +145,18 @@ def list_admin_courses() -> tuple[Response, int]:
             .limit(per_page)
         ).all()
 
+        lesson_counts = _get_lesson_counts(session, [course.id for course in rows])
+
         return (
             jsonify(
                 {
-                    "courses": [_serialize_admin_course(course) for course in rows],
+                    "courses": [
+                        _serialize_admin_course(
+                            course,
+                            lesson_count=lesson_counts.get(course.id, 0),
+                        )
+                        for course in rows
+                    ],
                     "pagination": {
                         "page": page,
                         "per_page": per_page,
@@ -169,9 +191,14 @@ def create_course() -> tuple[Response, int]:
     else:
         return jsonify({"error": "Mô tả khóa học (description) phải là chuỗi."}), 400
 
-    thumbnail, thumbnail_error = _parse_thumbnail(data.get("thumbnail"))
+    raw_thumbnail = data.get("thumbnail") if "thumbnail" in data else data.get("image_url")
+    thumbnail, thumbnail_error = _parse_thumbnail(raw_thumbnail)
     if thumbnail_error is not None:
         return jsonify({"error": thumbnail_error}), 400
+
+    topic, topic_error = _parse_topic(data.get("topic"))
+    if topic_error is not None:
+        return jsonify({"error": topic_error}), 400
 
     price = _parse_price(data.get("price"), allow_default=True)
     if price is None:
@@ -182,6 +209,7 @@ def create_course() -> tuple[Response, int]:
         title=title,
         description=description,
         thumbnail=thumbnail,
+        topic=topic,
         price=price,
         status=CourseStatus.DRAFT,
     )
@@ -230,11 +258,18 @@ def update_course(course_id: int) -> tuple[Response, int]:
                 return jsonify({"error": "Mô tả khóa học (description) phải là chuỗi."}), 400
             course.description = raw_description.strip()
 
-        if "thumbnail" in data:
-            thumbnail, thumbnail_error = _parse_thumbnail(data["thumbnail"])
+        if "thumbnail" in data or "image_url" in data:
+            raw_thumb = data["thumbnail"] if "thumbnail" in data else data["image_url"]
+            thumbnail, thumbnail_error = _parse_thumbnail(raw_thumb)
             if thumbnail_error is not None:
                 return jsonify({"error": thumbnail_error}), 400
             course.thumbnail = thumbnail
+
+        if "topic" in data:
+            topic, topic_error = _parse_topic(data["topic"])
+            if topic_error is not None:
+                return jsonify({"error": topic_error}), 400
+            course.topic = topic
 
         if "price" in data:
             price = _parse_price(data["price"], allow_default=False)

@@ -15,12 +15,14 @@ Nguyên tắc an toàn dữ liệu:
 from __future__ import annotations
 
 from flask import Blueprint, Response, current_app, g, jsonify
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.course import Course, CourseStatus
 from app.models.enrollment import Enrollment
+from app.models.lesson import Lesson
+from app.models.lesson_progress import LessonProgress
 from app.models.user import User, UserRole
 from app.routes.courses import _serialize_course
 from app.utils.auth import roles_required
@@ -98,7 +100,7 @@ def enroll_course(course_id: int) -> tuple[Response, int]:
 @enrollments_bp.get("/my-courses")
 @roles_required(UserRole.USER)
 def list_my_courses() -> tuple[Response, int]:
-    """Trả danh sách khóa học mà tài khoản `USER` hiện tại đã đăng ký (mới nhất trước)."""
+    """Trả danh sách khóa học mà tài khoản `USER` hiện tại đã đăng ký (kèm tiến độ học)."""
     current_user: User = g.current_user
 
     session = _get_session()
@@ -110,11 +112,45 @@ def list_my_courses() -> tuple[Response, int]:
             .order_by(Enrollment.enrolled_at.desc(), Enrollment.id.desc())
         ).all()
 
+        course_ids = [course.id for _, course in rows]
+        total_by_course: dict[int, int] = {}
+        completed_by_course: dict[int, int] = {}
+
+        if course_ids:
+            # Đếm tổng số bài học thực tế của từng khóa học đã đăng ký.
+            total_rows = session.execute(
+                select(Lesson.course_id, func.count(Lesson.id))
+                .where(Lesson.course_id.in_(course_ids))
+                .group_by(Lesson.course_id)
+            ).all()
+            total_by_course = {cid: int(cnt) for cid, cnt in total_rows}
+
+            # Đếm số bài học đã hoàn thành của user hiện tại trong từng khóa học.
+            completed_rows = session.execute(
+                select(Lesson.course_id, func.count(LessonProgress.id))
+                .join(Lesson, LessonProgress.lesson_id == Lesson.id)
+                .where(
+                    Lesson.course_id.in_(course_ids),
+                    LessonProgress.user_id == current_user.id,
+                    LessonProgress.is_completed.is_(True),
+                )
+                .group_by(Lesson.course_id)
+            ).all()
+            completed_by_course = {cid: int(cnt) for cid, cnt in completed_rows}
+
         courses_data: list[dict[str, object]] = []
         for enrollment, course in rows:
+            total_lessons = total_by_course.get(course.id, 0)
+            completed_lessons = completed_by_course.get(course.id, 0)
+            progress_percent = (
+                round((completed_lessons * 100) / total_lessons) if total_lessons > 0 else 0
+            )
             courses_data.append(
                 {
-                    **_serialize_course(course),
+                    **_serialize_course(course, lesson_count=total_lessons),
+                    "total_lessons": total_lessons,
+                    "completed_lessons": completed_lessons,
+                    "progress_percent": progress_percent,
                     "enrollment": {
                         "id": enrollment.id,
                         "enrolled_at": enrollment.enrolled_at.isoformat(),

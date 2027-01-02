@@ -25,6 +25,18 @@ class CourseStatus:
     ALL = (DRAFT, PUBLISHED, ARCHIVED)
 
 
+class CourseTopic:
+    """Danh sách chủ đề chuẩn của khóa học dùng chung giữa Backend, Web và Flutter."""
+
+    FRONTEND = "Frontend"
+    BACKEND = "Backend"
+    MOBILE = "Mobile"
+    DATABASE = "Database"
+    PROGRAMMING = "Programming"
+    UI_UX = "UI/UX"
+    ALL = (FRONTEND, BACKEND, MOBILE, DATABASE, PROGRAMMING, UI_UX)
+
+
 class Course(Base):
     """Bảng lưu danh mục khóa học; ưu tiên chuyển sang ARCHIVED thay vì xóa cứng."""
 
@@ -41,6 +53,7 @@ class Course(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     thumbnail: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    topic: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     price: Mapped[Decimal] = mapped_column(
         Numeric(12, 2),
         nullable=False,

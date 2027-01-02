@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.course import Course, CourseStatus
 from app.models.enrollment import Enrollment
+from app.models.lesson import Lesson
+from app.models.lesson_progress import LessonProgress
 from app.models.user import User, UserRole
 
 
@@ -223,3 +225,47 @@ def test_my_courses_empty_for_user_without_enrollment(app: Flask, client: FlaskC
 
     assert response.status_code == 200
     assert response.get_json() == {"courses": []}
+
+
+def test_my_courses_returns_real_lesson_progress(app: Flask, client: FlaskClient) -> None:
+    """GET /api/my-courses trả đúng total_lessons, completed_lessons và progress_percent."""
+    user = _seed_user(app, username="hocvien_progress", email="progress@example.com")
+    course_empty = _seed_course(app, title="Khóa chưa có bài")
+    course_with_lessons = _seed_course(app, title="Khóa có bài học")
+
+    session_factory: sessionmaker[Session] = app.extensions["db_session_factory"]
+    with session_factory() as session:
+        lesson_1 = Lesson(course_id=course_with_lessons.id, title="Bài 1", position=1)
+        lesson_2 = Lesson(course_id=course_with_lessons.id, title="Bài 2", position=2)
+        lesson_3 = Lesson(course_id=course_with_lessons.id, title="Bài 3", position=3)
+        lesson_4 = Lesson(course_id=course_with_lessons.id, title="Bài 4", position=4)
+        session.add_all([lesson_1, lesson_2, lesson_3, lesson_4])
+        session.flush()
+
+        # Chỉ đánh dấu hoàn thành 1/4 bài (is_completed=True) và 1 bài chưa xong (False).
+        session.add_all(
+            [
+                LessonProgress(user_id=user.id, lesson_id=lesson_1.id, is_completed=True),
+                LessonProgress(user_id=user.id, lesson_id=lesson_2.id, is_completed=False),
+            ]
+        )
+        session.commit()
+
+    headers = _auth_header(app, user)
+    assert client.post(f"/api/courses/{course_empty.id}/enroll", headers=headers).status_code == 201
+    assert (
+        client.post(f"/api/courses/{course_with_lessons.id}/enroll", headers=headers).status_code
+        == 201
+    )
+
+    response = client.get("/api/my-courses", headers=headers)
+    assert response.status_code == 200
+    items = {item["id"]: item for item in response.get_json()["courses"]}
+
+    assert items[course_empty.id]["total_lessons"] == 0
+    assert items[course_empty.id]["completed_lessons"] == 0
+    assert items[course_empty.id]["progress_percent"] == 0
+
+    assert items[course_with_lessons.id]["total_lessons"] == 4
+    assert items[course_with_lessons.id]["completed_lessons"] == 1
+    assert items[course_with_lessons.id]["progress_percent"] == 25

@@ -31,6 +31,8 @@ auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _USERNAME_MIN_LENGTH = 3
 _USERNAME_MAX_LENGTH = 50
+_FULL_NAME_MIN_LENGTH = 2
+_FULL_NAME_MAX_LENGTH = 120
 _PASSWORD_MIN_LENGTH = 8
 _INVALID_CREDENTIALS_MESSAGE = "Email hoặc mật khẩu không chính xác."
 
@@ -46,9 +48,26 @@ def _serialize_user(user: User) -> dict[str, int | str]:
     return {
         "id": user.id,
         "username": user.username,
+        "full_name": user.full_name,
         "email": user.email,
         "role": user.role,
     }
+
+
+def _generate_unique_username(session: Session, email: str) -> str:
+    """Tự sinh username duy nhất từ phần trước dấu @ của email (cho Flutter chỉ nhập họ tên)."""
+    local_part = email.split("@", 1)[0].lower()
+    base = re.sub(r"[^a-z0-9_]+", "_", local_part).strip("_")
+    if len(base) < _USERNAME_MIN_LENGTH:
+        base = f"{base}user" if base else "user"
+    base = base[: _USERNAME_MAX_LENGTH - 10]
+
+    candidate = base
+    suffix = 2
+    while session.scalar(select(User.id).where(User.username == candidate)) is not None:
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    return candidate
 
 
 def _create_access_token(user: User) -> str:
@@ -76,7 +95,9 @@ def _create_access_token(user: User) -> str:
 def register() -> tuple[Response, int]:
     """Đăng ký tài khoản người học mới và lưu vào bảng `users`.
 
-    Dữ liệu JSON nhận từ Frontend/Android: `{ "username", "email", "password" }`.
+    Hỗ trợ tương thích cả hai phía:
+    - Website: `{ "username", "email", "password" }` (không có `full_name`).
+    - Flutter: `{ "full_name", "email", "password" }` (không bắt nhập `username`).
     Dù client có gửi thêm trường `"role": "ADMIN"`, backend vẫn bỏ qua và luôn gán `USER`.
     """
     data = request.get_json(silent=True)
@@ -84,36 +105,60 @@ def register() -> tuple[Response, int]:
         return jsonify({"error": "Dữ liệu gửi lên phải là JSON hợp lệ."}), 400
 
     raw_username = data.get("username")
+    raw_full_name = data.get("full_name")
     raw_email = data.get("email")
     raw_password = data.get("password")
 
-    if (
-        not isinstance(raw_username, str)
-        or not isinstance(raw_email, str)
-        or not isinstance(raw_password, str)
-    ):
-        return jsonify({"error": "Vui lòng nhập đầy đủ username, email và password."}), 400
+    if not isinstance(raw_email, str) or not isinstance(raw_password, str):
+        return jsonify({"error": "Vui lòng nhập đầy đủ họ tên/username, email và password."}), 400
 
-    # Chuẩn hóa username và email; giữ nguyên password để không làm sai lệch ký tự người dùng nhập.
-    username = raw_username.strip()
+    has_username = isinstance(raw_username, str) and bool(raw_username.strip())
+    has_full_name = isinstance(raw_full_name, str) and bool(raw_full_name.strip())
+
+    if not has_username and not has_full_name:
+        return jsonify({"error": "Vui lòng nhập đầy đủ họ tên/username, email và password."}), 400
+
+    # Chuẩn hóa email; giữ nguyên password để không làm sai lệch ký tự người dùng nhập.
     email = raw_email.strip().lower()
     password = raw_password
 
-    if not username or not email or not password:
-        return jsonify({"error": "Vui lòng nhập đầy đủ username, email và password."}), 400
+    if not email or not password:
+        return jsonify({"error": "Vui lòng nhập đầy đủ họ tên/username, email và password."}), 400
 
-    if not (_USERNAME_MIN_LENGTH <= len(username) <= _USERNAME_MAX_LENGTH):
-        return (
-            jsonify(
-                {
-                    "error": (
-                        f"Username phải có độ dài từ {_USERNAME_MIN_LENGTH} "
-                        f"đến {_USERNAME_MAX_LENGTH} ký tự."
-                    )
-                }
-            ),
-            400,
-        )
+    username: str | None = None
+    if has_username:
+        assert isinstance(raw_username, str)
+        username = raw_username.strip()
+        if not (_USERNAME_MIN_LENGTH <= len(username) <= _USERNAME_MAX_LENGTH):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            f"Username phải có độ dài từ {_USERNAME_MIN_LENGTH} "
+                            f"đến {_USERNAME_MAX_LENGTH} ký tự."
+                        )
+                    }
+                ),
+                400,
+            )
+
+    if has_full_name:
+        assert isinstance(raw_full_name, str)
+        full_name = raw_full_name.strip()
+        if not (_FULL_NAME_MIN_LENGTH <= len(full_name) <= _FULL_NAME_MAX_LENGTH):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            f"Họ và tên phải có độ dài từ {_FULL_NAME_MIN_LENGTH} "
+                            f"đến {_FULL_NAME_MAX_LENGTH} ký tự."
+                        )
+                    }
+                ),
+                400,
+            )
+    else:
+        full_name = username or ""
 
     if not _EMAIL_PATTERN.match(email):
         return jsonify({"error": "Email không đúng định dạng."}), 400
@@ -134,13 +179,17 @@ def register() -> tuple[Response, int]:
         if session.scalar(select(User.id).where(User.email == email)) is not None:
             return jsonify({"error": "Email này đã được sử dụng."}), 409
 
-        if session.scalar(select(User.id).where(User.username == username)) is not None:
-            return jsonify({"error": "Username này đã được sử dụng."}), 409
+        if username is not None:
+            if session.scalar(select(User.id).where(User.username == username)) is not None:
+                return jsonify({"error": "Username này đã được sử dụng."}), 409
+            final_username = username
+        else:
+            final_username = _generate_unique_username(session, email)
 
         # Luôn gán role = USER cho đăng ký công khai, không tin tưởng trường role từ client.
         new_user = User(
-            username=username,
-            full_name=username,
+            username=final_username,
+            full_name=full_name,
             email=email,
             password_hash=password_hash,
             role=UserRole.USER,
@@ -228,3 +277,56 @@ def get_current_user_profile() -> tuple[Response, int]:
     """
     current_user: User = g.current_user
     return jsonify({"user": _serialize_user(current_user)}), 200
+
+
+@auth_bp.put("/change-password")
+@login_required
+def change_password() -> tuple[Response, int]:
+    """Đổi mật khẩu cho tài khoản đang đăng nhập.
+
+    Request JSON: `{ "current_password", "new_password" }`.
+    - Kiểm tra mật khẩu hiện tại bằng bcrypt trước khi cập nhật `password_hash`.
+    - Trả HTTP 400 nếu sai mật khẩu hiện tại (để phân biệt với HTTP 401 hết hạn JWT).
+    - Không bao giờ trả mật khẩu hoặc `password_hash` trong response.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Dữ liệu gửi lên phải là JSON hợp lệ."}), 400
+
+    raw_current = data.get("current_password")
+    raw_new = data.get("new_password")
+
+    if not isinstance(raw_current, str) or not isinstance(raw_new, str):
+        return jsonify({"error": "Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới."}), 400
+
+    if not raw_current or not raw_new:
+        return jsonify({"error": "Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới."}), 400
+
+    if len(raw_new) < _PASSWORD_MIN_LENGTH:
+        return (
+            jsonify({"error": f"Mật khẩu mới phải có ít nhất {_PASSWORD_MIN_LENGTH} ký tự."}),
+            400,
+        )
+
+    current_user: User = g.current_user
+    session = _get_session()
+    try:
+        user = session.scalar(select(User).where(User.id == current_user.id))
+        if user is None:
+            return jsonify({"error": "Tài khoản không tồn tại hoặc đã bị xóa."}), 401
+
+        is_valid_current = bcrypt.checkpw(
+            raw_current.encode("utf-8"),
+            user.password_hash.encode("utf-8"),
+        )
+        if not is_valid_current:
+            return jsonify({"error": "Mật khẩu hiện tại không chính xác."}), 400
+
+        user.password_hash = bcrypt.hashpw(
+            raw_new.encode("utf-8"),
+            bcrypt.gensalt(),
+        ).decode("utf-8")
+        session.commit()
+        return jsonify({"message": "Đổi mật khẩu thành công."}), 200
+    finally:
+        session.close()

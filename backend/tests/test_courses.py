@@ -19,6 +19,7 @@ def _seed_course(
     title: str,
     description: str = "Mô tả khóa học",
     thumbnail: str | None = None,
+    topic: str | None = None,
     price: Decimal = Decimal("0.00"),
     status: str = CourseStatus.PUBLISHED,
 ) -> Course:
@@ -29,6 +30,7 @@ def _seed_course(
             title=title,
             description=description,
             thumbnail=thumbnail,
+            topic=topic,
             price=price,
             status=status,
         )
@@ -108,6 +110,9 @@ def test_list_courses_returns_only_published_without_internal_fields(
             "title": "Python cơ bản",
             "description": "Học Python từ đầu",
             "thumbnail": "https://example.com/python.png",
+            "image_url": "https://example.com/python.png",
+            "topic": None,
+            "lesson_count": 0,
             "price": 199000.0,
         }
     ]
@@ -203,6 +208,9 @@ def test_course_detail_returns_sorted_lesson_metadata_without_private_content(
         "title": "SQL cơ bản",
         "description": "Thực hành PostgreSQL",
         "thumbnail": None,
+        "image_url": None,
+        "topic": None,
+        "lesson_count": 2,
         "price": 0.0,
         "lessons": [
             {"id": lesson_1.id, "title": "Bài 1: SELECT", "position": 1},
@@ -227,3 +235,45 @@ def test_course_detail_not_found_or_unpublished_returns_404(
     assert client.get("/api/courses/99999").status_code == 404
     assert client.get(f"/api/courses/{draft.id}").status_code == 404
     assert client.get(f"/api/courses/{archived.id}").status_code == 404
+
+
+def test_list_course_topics_and_filter_by_topic_with_search_and_lesson_count(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """API /api/courses/topics trả đủ 6 chủ đề chuẩn; lọc theo topic + search + lesson_count thật."""
+    c_fe = _seed_course(app, title="HTML và CSS cơ bản", topic="Frontend")
+    c_be = _seed_course(app, title="Python Flask API", topic="Backend")
+    _seed_course(app, title="Flutter Mobile", topic="Mobile")
+
+    _seed_lesson(app, course_id=c_fe.id, title="Bài 1", position=1)
+    _seed_lesson(app, course_id=c_fe.id, title="Bài 2", position=2)
+    _seed_lesson(app, course_id=c_be.id, title="Bài 1", position=1)
+
+    topics_res = client.get("/api/courses/topics")
+    assert topics_res.status_code == 200
+    assert topics_res.get_json() == {
+        "topics": ["Frontend", "Backend", "Mobile", "Database", "Programming", "UI/UX"]
+    }
+
+    # Lọc theo chủ đề không phân biệt hoa/thường và trả đúng lesson_count thật
+    fe_res = client.get("/api/courses?topic=frontend")
+    assert fe_res.status_code == 200
+    fe_courses = fe_res.get_json()["courses"]
+    assert len(fe_courses) == 1
+    assert fe_courses[0]["title"] == "HTML và CSS cơ bản"
+    assert fe_courses[0]["topic"] == "Frontend"
+    assert fe_courses[0]["lesson_count"] == 2
+
+    # Kết hợp lọc chủ đề + tìm kiếm từ khóa
+    combo_res = client.get("/api/courses?topic=Backend&search=flask")
+    assert combo_res.status_code == 200
+    combo_courses = combo_res.get_json()["courses"]
+    assert len(combo_courses) == 1
+    assert combo_courses[0]["title"] == "Python Flask API"
+    assert combo_courses[0]["lesson_count"] == 1
+
+    # Tìm kiếm không khớp chủ đề đang chọn -> rỗng
+    miss_res = client.get("/api/courses?topic=Mobile&search=flask")
+    assert miss_res.status_code == 200
+    assert miss_res.get_json()["courses"] == []

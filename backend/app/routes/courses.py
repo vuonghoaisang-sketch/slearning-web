@@ -19,7 +19,7 @@ from flask import Blueprint, Response, current_app, jsonify, request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models.course import Course, CourseStatus
+from app.models.course import Course, CourseStatus, CourseTopic
 from app.models.lesson import Lesson
 
 courses_bp = Blueprint("courses", __name__, url_prefix="/api/courses")
@@ -35,15 +35,34 @@ def _get_session() -> Session:
     return session_factory()
 
 
-def _serialize_course(course: Course) -> dict[str, int | str | float | None]:
+def _serialize_course(
+    course: Course,
+    *,
+    lesson_count: int = 0,
+) -> dict[str, int | str | float | None]:
     """Chuyển đối tượng Course thành JSON dùng chung cho API danh sách và chi tiết."""
     return {
         "id": course.id,
         "title": course.title,
         "description": course.description,
         "thumbnail": course.thumbnail,
+        "image_url": course.thumbnail,
+        "topic": course.topic,
+        "lesson_count": lesson_count,
         "price": float(course.price),
     }
+
+
+def _get_lesson_counts(session: Session, course_ids: list[int]) -> dict[int, int]:
+    """Đếm số lượng bài học thực tế theo từng course_id từ bảng lessons."""
+    if not course_ids:
+        return {}
+    rows = session.execute(
+        select(Lesson.course_id, func.count(Lesson.id))
+        .where(Lesson.course_id.in_(course_ids))
+        .group_by(Lesson.course_id)
+    ).all()
+    return {cid: int(cnt) for cid, cnt in rows}
 
 
 def _serialize_lesson_metadata(lesson: Lesson) -> dict[str, int | str]:
@@ -73,12 +92,44 @@ def _escape_like_pattern(keyword: str) -> str:
     return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+@courses_bp.get("/topics")
+def list_course_topics() -> tuple[Response, int]:
+    """Trả danh sách chủ đề khóa học (đọc từ PostgreSQL và giữ đủ 6 chủ đề chuẩn)."""
+    session = _get_session()
+    try:
+        db_topics = session.scalars(
+            select(Course.topic)
+            .where(
+                Course.status == CourseStatus.PUBLISHED,
+                Course.topic.is_not(None),
+                Course.topic != "",
+            )
+            .distinct()
+        ).all()
+
+        # Giữ thứ tự chuẩn của 6 chủ đề và bổ sung thêm chủ đề mới nếu có trong DB.
+        topics: list[str] = list(CourseTopic.ALL)
+        seen_lower = {item.lower() for item in topics}
+        for raw_topic in db_topics:
+            if not raw_topic:
+                continue
+            cleaned = raw_topic.strip()
+            if cleaned and cleaned.lower() not in seen_lower:
+                topics.append(cleaned)
+                seen_lower.add(cleaned.lower())
+
+        return jsonify({"topics": topics}), 200
+    finally:
+        session.close()
+
+
 @courses_bp.get("")
 def list_public_courses() -> tuple[Response, int]:
-    """Lấy danh sách khóa học đang công khai (`PUBLISHED`), có tìm kiếm và phân trang.
+    """Lấy danh sách khóa học đang công khai (`PUBLISHED`), có tìm kiếm, lọc chủ đề và phân trang.
 
     Query parameters:
     - `search` (tùy chọn): lọc theo tên khóa học (`title`), không phân biệt hoa/thường.
+    - `topic` (tùy chọn): lọc theo chủ đề khóa học (`topic`), không phân biệt hoa/thường.
     - `page` (tùy chọn, mặc định 1): số trang (>= 1).
     - `per_page` (tùy chọn, mặc định 10, tối đa 50): số khóa học mỗi trang.
     """
@@ -100,12 +151,15 @@ def list_public_courses() -> tuple[Response, int]:
         )
 
     search = request.args.get("search", "").strip()
+    topic = request.args.get("topic", "").strip()
 
     # Luôn lọc chỉ lấy khóa học PUBLISHED để không lộ bản nháp (DRAFT) hoặc đã ẩn (ARCHIVED).
     base_query = select(Course).where(Course.status == CourseStatus.PUBLISHED)
     if search:
         safe_keyword = _escape_like_pattern(search)
         base_query = base_query.where(Course.title.ilike(f"%{safe_keyword}%", escape="\\"))
+    if topic and topic.lower() != "all":
+        base_query = base_query.where(func.lower(Course.topic) == topic.lower())
 
     session = _get_session()
     try:
@@ -121,10 +175,18 @@ def list_public_courses() -> tuple[Response, int]:
             .limit(per_page)
         ).all()
 
+        lesson_counts = _get_lesson_counts(session, [course.id for course in rows])
+
         return (
             jsonify(
                 {
-                    "courses": [_serialize_course(course) for course in rows],
+                    "courses": [
+                        _serialize_course(
+                            course,
+                            lesson_count=lesson_counts.get(course.id, 0),
+                        )
+                        for course in rows
+                    ],
                     "pagination": {
                         "page": page,
                         "per_page": per_page,
@@ -161,7 +223,7 @@ def get_public_course_detail(course_id: int) -> tuple[Response, int]:
         ).all()
 
         course_data: dict[str, object] = {
-            **_serialize_course(course),
+            **_serialize_course(course, lesson_count=len(lessons)),
             "lessons": [_serialize_lesson_metadata(lesson) for lesson in lessons],
         }
         return jsonify({"course": course_data}), 200

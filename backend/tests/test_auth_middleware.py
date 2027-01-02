@@ -82,6 +82,7 @@ def test_me_success_returns_user_without_password_hash(app: Flask, client: Flask
     assert payload["user"] == {
         "id": user.id,
         "username": "sinhvien01",
+        "full_name": "sinhvien01",
         "email": "sv01@example.com",
         "role": UserRole.USER,
     }
